@@ -1275,6 +1275,7 @@ async function listMyOrders(req, res) {
   }));
   const enrichedOrders = await attachCurrentUserOrderRatings(roleRatedOrders, req.user);
 
+  await require("../services/selectedDriverArrivalEta").attachSelectedDriverArrivalEta(enrichedOrders);
   res.json(enrichedOrders);
 
 }
@@ -1357,6 +1358,10 @@ async function reserveOrder(req, res) {
 
       return res.status(400).send("\u0417\u0430\u043c\u043e\u0432\u043b\u0435\u043d\u043d\u044f \u0432\u0436\u0435 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u043d\u0435");
 
+    }
+
+    if (String(order.customerId) === String(req.user.id)) {
+      return res.status(403).send("Не можна відгукуватися на власне замовлення");
     }
 
     if (!isOrderInUserGroup(req.user, order)) {
@@ -2198,6 +2203,7 @@ async function updateStatus(req, res) {
       }
     }
 
+    const previousStatus = order.status;
     order.status = status;
     const historyEntry = { status, at: new Date() };
     if (req.user?.id) {
@@ -2238,7 +2244,16 @@ async function updateStatus(req, res) {
     }
     const prevHistory = Array.isArray(order.history) ? order.history : [];
     order.history = [...prevHistory, historyEntry];
-    await order.save();
+    if (status === OrderStatus.COMPLETED) {
+      // Compare-and-set prevents concurrent confirmations from sending duplicate events.
+      const [changed] = await Order.update(
+        { status, history: order.history, photos: order.photos },
+        { where: { id: order.id, status: previousStatus } }
+      );
+      if (!changed) return res.status(409).send("Статус замовлення вже змінено. Оновіть сторінку");
+    } else {
+      await order.save();
+    }
     const updatedOrder = await Order.findByPk(order.id, {
       include: [
         userIncludeWithProfile("driver"),
@@ -2284,9 +2299,9 @@ async function updateStatus(req, res) {
 
           customer,
 
-          "\u0414\u043e\u0441\u0442\u0430\u0432\u043a\u0443 \u043f\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043d\u043e",
+          "Водій повідомив про доставку",
 
-          "\u0412\u043e\u0434\u0456\u0439 \u043f\u043e\u0432\u0456\u0434\u043e\u043c\u0438\u0432 \u043f\u0440\u043e \u0434\u043e\u0441\u0442\u0430\u0432\u043a\u0443",
+          "Підтвердьте отримання вантажу",
 
           {
             orderId: order.id,
@@ -2330,6 +2345,18 @@ async function updateStatus(req, res) {
 
       }
 
+    }
+
+    if (status === OrderStatus.COMPLETED && previousStatus === OrderStatus.DELIVERED && isCustomer && order.driverId) {
+      const driver = await User.findByPk(order.driverId);
+      if (driver) {
+        await sendUserNotification(
+          driver,
+          "Замовник підтвердив доставку",
+          `Замовлення №${order.id} виконано`,
+          { orderId: order.id, navigateTo: "orderDetail", eventType: "ORDER_COMPLETED" }
+        ).catch((err) => console.error("Failed to notify driver about completion", err));
+      }
     }
 
     const responseOrder = updatedOrder
@@ -2932,6 +2959,10 @@ async function respondToOrder(req, res) {
       return res.status(400).send("\u0417\u0430\u043c\u043e\u0432\u043b\u0435\u043d\u043d\u044f \u0432\u0436\u0435 \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u043d\u0435");
     }
 
+    if (String(order.customerId) === String(req.user.id)) {
+      return res.status(403).send("Не можна відгукуватися на власне замовлення");
+    }
+
     if (!isOrderInUserGroup(req.user, order)) {
       return res.status(403).send(ORDER_UNAVAILABLE_MESSAGE);
     }
@@ -3311,7 +3342,7 @@ async function customerCounterOffer(req, res) {
       return res.status(400).send("\u0412\u0456\u0434\u0433\u0443\u043a \u043d\u0435\u0434\u043e\u0441\u0442\u0443\u043f\u043d\u0438\u0439 \u0434\u043b\u044f \u043a\u043e\u043d\u0442\u0440\u043f\u0440\u043e\u043f\u043e\u0437\u0438\u0446\u0456\u0457");
     }
 
-    if (req.user.role === "CUSTOMER") {
+    if (["CUSTOMER", "BOTH"].includes(req.user.role) && order.customerId === req.user.id) {
       if (order.customerId !== req.user.id) {
         return res.status(400).send("\u041d\u0435\u043c\u0430\u0454 \u043f\u0440\u0430\u0432");
       }
@@ -3336,7 +3367,7 @@ async function customerCounterOffer(req, res) {
       return res.json(response);
     }
 
-    if (req.user.role === "DRIVER") {
+    if (["DRIVER", "BOTH"].includes(req.user.role) && order.customerId !== req.user.id) {
       if (response.driverId !== req.user.id) {
         return res.status(400).send("\u041d\u0435\u043c\u0430\u0454 \u043f\u0440\u0430\u0432");
       }

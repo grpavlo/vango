@@ -5,6 +5,7 @@ import { NotificationBell, Notifications, Support, ThemeToggle } from "../custom
 import { portalPath } from "../portal-path";
 import { VIcon } from "../customer/v-icon";
 import { GoogleOrdersMap, GoogleRoutePreview, loadGoogleMaps, type GoogleRoutePoint } from "../google-maps";
+import { DriverOnboardingDialog, useDriverOnboarding } from "./driver-onboarding";
 
 export type DriverView = "map" | "filter" | "saved" | "orders" | "settings" | "profile" | "notifications" | "support";
 
@@ -24,6 +25,9 @@ type DriverUserProfile = {
   selfiePhoto?: string | null;
   driverRating?: number;
   driverCompletedOrders?: number;
+  isAdmin?: boolean;
+  isDispatcher?: boolean;
+  driverOnboardingSeen?: boolean;
 };
 
 type DriverAvailableOrder = {
@@ -338,6 +342,7 @@ function driverStatusLabel(order: DriverAvailableOrder) {
     REJECTED: "Відхилено",
     PENDING: "Очікує",
   };
+  if (["ACCEPTED", "IN_PROGRESS", "DELIVERED", "COMPLETED"].includes(order.status || "")) return statusLabels[order.status || ""];
   return (order.myResponseStatus && responseLabels[order.myResponseStatus]) || statusLabels[order.status || ""] || order.status || "Замовлення";
 }
 
@@ -691,6 +696,7 @@ export default function DriverPortal({ view }: { view: DriverView }) {
   const [authError, setAuthError] = useState("");
   const [toast, setToast] = useState("");
   const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 2600); };
+  const onboarding = useDriverOnboarding(profile, view, getStoredDriverToken());
 
   useEffect(() => {
     async function loadProfile(silent = false) {
@@ -733,10 +739,11 @@ export default function DriverPortal({ view }: { view: DriverView }) {
 
   if (loading) return <DriverLayout view={view} title="Завантаження" profile={profile}><div className="customer-card customer-live-state">Завантаження профілю...</div></DriverLayout>;
   if (authError) return <DriverLayout view={view} title="Помилка" profile={profile}><div className="customer-card customer-live-state error">{authError}</div></DriverLayout>;
-  if (view === "settings") return <DriverSettings profile={profile} onLogout={logout}/>;
+  const withOnboarding = (page: ReactNode) => <>{page}<DriverOnboardingDialog visible={onboarding.visible} onConfigureFilter={onboarding.configureFilter} onLater={onboarding.later}/></>;
+  if (view === "settings") return withOnboarding(<DriverSettings profile={profile} onLogout={logout}/>);
   if (view === "profile") return <DriverProfile profile={profile}/>;
-  if (view === "map" || view === "filter" || view === "saved") return <DriverMap mode={view} profile={profile}/>;
-  if (view === "orders") return <DriverOrders profile={profile}/>;
-  if (view === "notifications") return <DriverLayout view="notifications" title="Сповіщення" profile={profile}><Notifications role="driver"/></DriverLayout>;
-  return <DriverLayout view="support" title="Технічна підтримка" toast={toast} profile={profile}><Support notify={notify}/></DriverLayout>;
+  if (view === "map" || view === "filter" || view === "saved") return withOnboarding(<DriverMap mode={view} profile={profile}/>);
+  if (view === "orders") return withOnboarding(<DriverOrders profile={profile}/>);
+  if (view === "notifications") return withOnboarding(<DriverLayout view="notifications" title="Сповіщення" profile={profile}><Notifications role="driver"/></DriverLayout>);
+  return withOnboarding(<DriverLayout view="support" title="Технічна підтримка" toast={toast} profile={profile}><Support notify={notify}/></DriverLayout>);
 }

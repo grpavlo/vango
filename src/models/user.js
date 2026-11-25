@@ -9,7 +9,16 @@ const UserRole = {
   BOTH: 'BOTH',
 };
 
-class User extends Model {}
+// Internal client state: never serialize it into other users' payloads.
+const PRIVATE_ATTRIBUTES = ['driverOnboardingSeenAt'];
+
+class User extends Model {
+  toJSON() {
+    const json = super.toJSON();
+    for (const key of PRIVATE_ATTRIBUTES) delete json[key];
+    return json;
+  }
+}
 
 User.init(
   {
@@ -41,10 +50,14 @@ User.init(
     pushToken: { type: DataTypes.STRING },
     pushConsent: { type: DataTypes.BOOLEAN, defaultValue: false },
     balance: { type: DataTypes.FLOAT, defaultValue: 0 },
+    driverOnboardingSeenAt: { type: DataTypes.DATE, allowNull: true },
   },
   {
     sequelize: db,
     modelName: 'user',
+    // Also covers nested includes, which are serialized without User#toJSON.
+    // Read the field explicitly via User.unscoped().
+    defaultScope: { attributes: { exclude: PRIVATE_ATTRIBUTES } },
   }
 );
 

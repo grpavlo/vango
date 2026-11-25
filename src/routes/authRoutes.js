@@ -11,6 +11,7 @@ const {
   updateRole,
   updatePushToken,
   updatePushConsent,
+  markDriverOnboardingSeen,
 } = require('../controllers/authController');
 const { authenticate } = require('../middlewares/auth');
 const { profileSelfieOnly } = require('../middlewares/upload');
@@ -29,5 +30,6 @@ router.post('/customer-profile', authenticate, profileSelfieOnly, updateCustomer
 router.put('/role', authenticate, updateRole);
 router.put('/push-token', authenticate, updatePushToken);
 router.put('/push-consent', authenticate, updatePushConsent);
+router.put('/driver-onboarding', authenticate, markDriverOnboardingSeen);
 
 module.exports = router;

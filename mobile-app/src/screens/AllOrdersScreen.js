@@ -32,7 +32,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useToast } from "../components/Toast";
 import { subscribeOrderChanges } from "../orderChangeEvents";
 
-export default function AllOrdersScreen({ navigation }) {
+// iOS cannot present the filter modal while the onboarding modal is still fading out.
+const OPEN_FILTERS_DELAY_MS = Platform.OS === "ios" ? 450 : 0;
+
+export default function AllOrdersScreen({ navigation, route }) {
   const AUTO_REFRESH_INTERVAL_MS = 20000;
   const insets = useSafeAreaInsets();
   const { token } = useAuth();
@@ -219,6 +222,21 @@ export default function AllOrdersScreen({ navigation }) {
   }, []);
 
   fetchOrdersRef.current = fetchOrders;
+
+  // `openFilters` (driver onboarding) opens the filter once; the param is reset
+  // so returning to the tab does not reopen it.
+  const openFiltersRequested = route?.params?.openFilters === true;
+  const openFiltersTimerRef = useRef(null);
+  useEffect(() => () => clearTimeout(openFiltersTimerRef.current), []);
+  useEffect(() => {
+    if (!openFiltersRequested) return;
+    navigation.setParams({ openFilters: undefined });
+    clearTimeout(openFiltersTimerRef.current);
+    openFiltersTimerRef.current = setTimeout(
+      () => setFiltersVisible(true),
+      OPEN_FILTERS_DELAY_MS
+    );
+  }, [openFiltersRequested, navigation]);
 
   useEffect(() => {
     if (!detected) return;

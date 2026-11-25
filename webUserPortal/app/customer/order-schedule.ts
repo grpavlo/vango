@@ -23,10 +23,22 @@ export function buildOrderSchedule(raw: FormData, planned: boolean, freeDate: bo
     return value;
   };
   const loadFrom = parse("loadDate", "loadTimeFrom");
-  const loadTo = parse("loadDate", "loadTimeTo");
+  const loadTo = parse(raw.get("loadDateTo") ? "loadDateTo" : "loadDate", "loadTimeTo");
   const unloadFrom = parse("unloadDate", "unloadTimeFrom");
-  const unloadTo = parse("unloadDate", "unloadTimeTo");
+  const unloadTo = parse(raw.get("unloadDateTo") ? "unloadDateTo" : "unloadDate", "unloadTimeTo");
   if (loadTo <= loadFrom || unloadTo <= unloadFrom) throw new Error("Час до має бути пізніше часу від");
   if (String(raw.get("unloadDate")) < String(raw.get("loadDate"))) throw new Error("Дата розвантаження не може бути раніше дати завантаження");
   return { loadFrom, loadTo, unloadFrom, unloadTo, freeDateUntil: null };
+}
+
+// Keep an existing flexible window when editing unrelated fields.
+export function buildEditOrderSchedule(raw: FormData, planned: boolean, freeDate: boolean, withinHour: boolean, order: { freeDate?: boolean; loadFrom?: string; loadTo?: string; unloadFrom?: string; unloadTo?: string; freeDateUntil?: string }, now = new Date()) {
+  if (planned && freeDate && order.freeDate) {
+    const dates = [order.loadFrom, order.loadTo, order.unloadFrom, order.unloadTo, order.freeDateUntil].map(value => new Date(value || ""));
+    if (dates.every(value => Number.isFinite(value.getTime()))) {
+      const [loadFrom, loadTo, unloadFrom, unloadTo, freeDateUntil] = dates;
+      return { loadFrom, loadTo, unloadFrom, unloadTo, freeDateUntil };
+    }
+  }
+  return buildOrderSchedule(raw, planned, freeDate, withinHour, now);
 }

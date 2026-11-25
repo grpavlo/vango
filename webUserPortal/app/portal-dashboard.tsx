@@ -325,7 +325,7 @@ function statusLabel(status?: string) {
     ACCEPTED: "Прийнято",
     IN_PROGRESS: "В дорозі",
     DELIVERED: "Доставлено",
-    COMPLETED: "Завершено",
+    COMPLETED: "Виконано",
     PENDING: "Очікує",
     CANCELLED: "Скасовано",
     REJECTED: "Відхилено",
@@ -613,6 +613,65 @@ function PortalRoleChoice({ profile, myOrdersCount, completedCount, rating }: { 
         </a>
       </div>
     </>
+  );
+}
+
+// As in the mobile app: role BOTH means the role was never chosen (a new account).
+function needsRoleChoice(session: Session) {
+  return session.kind === "user" && isUserProfile(session.profile) && session.profile.role === "BOTH" && !session.profile.isAdmin;
+}
+
+function FirstRoleChoice({ session, onLogout }: { session: Session; onLogout: () => void }) {
+  const [saving, setSaving] = useState<"CUSTOMER" | "DRIVER" | null>(null);
+  const [message, setMessage] = useState("");
+
+  async function choose(role: "CUSTOMER" | "DRIVER") {
+    setSaving(role);
+    setMessage("");
+    try {
+      await apiFetch("/auth/role", session.token, { method: "PUT", body: JSON.stringify({ role }) });
+      window.location.href = portalPath(role === "CUSTOMER" ? "/customer/profile" : "/driver/profile");
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Не вдалося змінити роль");
+      setSaving(null);
+    }
+  }
+
+  return (
+    <main className="portal-auth portal-first-role">
+      <section className="portal-first-role-panel">
+        <section className="portal-role-hero">
+          <div>
+            <PortalAvatar profile={session.profile} className="portal-avatar" />
+            <div>
+              <small>Перший вхід</small>
+              <h2>Під якою роллю увійти?</h2>
+              <p>Після вибору відкриється форма профілю для заповнення.</p>
+            </div>
+          </div>
+        </section>
+        <div className="portal-role-grid">
+          <button type="button" className="portal-role-card customer" disabled={Boolean(saving)} onClick={() => choose("CUSTOMER")}>
+            <span><VIcon name="user" /></span>
+            <div>
+              <small>Замовник</small>
+              <strong>{saving === "CUSTOMER" ? "Зачекайте..." : "Створювати та керувати замовленнями"}</strong>
+            </div>
+            <em><VIcon name="chevron" /></em>
+          </button>
+          <button type="button" className="portal-role-card driver" disabled={Boolean(saving)} onClick={() => choose("DRIVER")}>
+            <span><VIcon name="car" /></span>
+            <div>
+              <small>Водій</small>
+              <strong>{saving === "DRIVER" ? "Зачекайте..." : "Шукати перевезення та виконувати замовлення"}</strong>
+            </div>
+            <em><VIcon name="chevron" /></em>
+          </button>
+        </div>
+        {message && <p className="portal-form-message">{message}</p>}
+        <button type="button" className="portal-first-role-logout" onClick={onLogout}><VIcon name="logout" />Вийти</button>
+      </section>
+    </main>
   );
 }
 
@@ -1852,5 +1911,6 @@ export default function PortalDashboard() {
   }
 
   if (!session) return <LoginPanel onLogin={setSession} />;
+  if (needsRoleChoice(session)) return <FirstRoleChoice session={session} onLogout={logout} />;
   return <PortalShell session={session} onLogout={logout} onSessionChange={setSession} />;
 }

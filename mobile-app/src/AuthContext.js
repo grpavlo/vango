@@ -8,6 +8,7 @@ import { clearCallbacks } from './callbackRegistry';
 import { apiFetch, setUnauthorizedHandler, setAccountDeletionToken, isAccountDeletionInProgress, retireAccountDeletionToken, isAccountSessionUnavailable } from './api';
 import { getPushToken } from './notifications';
 import { setNotificationCenterUser, pauseNotificationStorage } from './notificationCenter';
+import { driverOnboardingPendingKey, readDriverOnboardingSeen } from './driverOnboarding';
 
 const AuthContext = createContext({});
 
@@ -18,6 +19,10 @@ export function AuthProvider({ children }) {
   const [role, setRole] = useState(null);
   const [userId, setUserId] = useState(null);
   const [needsProfileSetup, setNeedsProfileSetup] = useState(false);
+  // null = unknown (offline start, old backend): the onboarding is not shown.
+  const [driverOnboardingSeen, setDriverOnboardingSeen] = useState(null);
+  // null until the local pending key for the current user has been read.
+  const [driverOnboardingPending, setDriverOnboardingPending] = useState(null);
   const [loading, setLoading] = useState(true);
   const [accountDeletion, setAccountDeletion] = useState(null);
   const [deletionNotice, setDeletionNotice] = useState('');
@@ -37,6 +42,7 @@ export function AuthProvider({ children }) {
         retireAccountDeletionToken(deletionFlowRef.current.getState()?.token);
         setIsTestAccount(false);
         setToken(null); setRole(null); setUserId(null); setNeedsProfileSetup(false);
+        setDriverOnboardingSeen(null);
         setDeletionNotice(notice);
       },
     });
@@ -67,6 +73,7 @@ export function AuthProvider({ children }) {
     setUserId(null);
     await setNotificationCenterUser(null);
     setNeedsProfileSetup(false);
+    setDriverOnboardingSeen(null);
   }, []);
 
   // Register global unauthorized handler early to catch 401s during initial load
@@ -97,6 +104,7 @@ export function AuthProvider({ children }) {
             setIsTestAccount(me.isTestAccount === true);
             await AsyncStorage.setItem('isTestAccount', String(me.isTestAccount === true));
             await applyUserId(me.id, storedToken);
+            setDriverOnboardingSeen(readDriverOnboardingSeen(me));
             const r = me.role === 'BOTH' ? null : me.role;
             setRole(r);
             if (r) {
@@ -135,6 +143,7 @@ export function AuthProvider({ children }) {
       setIsTestAccount(profile.isTestAccount === true);
       await AsyncStorage.setItem('isTestAccount', String(profile.isTestAccount === true));
       await applyUserId(profile.id, tok);
+      setDriverOnboardingSeen(readDriverOnboardingSeen(profile));
     } catch {}
     if (isAccountSessionUnavailable(tok)) return;
 
@@ -154,6 +163,7 @@ export function AuthProvider({ children }) {
         });
         if (isAccountSessionUnavailable(tok)) return;
         await applyUserId(me.id, tok);
+        setDriverOnboardingSeen(readDriverOnboardingSeen(me));
         const roleVal = me.role === 'BOTH' ? null : me.role;
         if (roleVal) {
           await AsyncStorage.setItem('role', roleVal);
@@ -214,6 +224,8 @@ export function AuthProvider({ children }) {
       await AsyncStorage.setItem('isTestAccount', String(result.isTestAccount === true));
       if (isAccountSessionUnavailable(token)) return;
       setIsTestAccount(result.isTestAccount === true);
+      const seen = readDriverOnboardingSeen(result);
+      if (seen !== null) setDriverOnboardingSeen(seen);
       setNeedsProfileSetup(fromRegistration && !(r === 'DRIVER' &&
         result.isTestAccount === true && result.demoDriverProfileReady === true));
       setRole(r);
@@ -226,8 +238,52 @@ export function AuthProvider({ children }) {
     setNeedsProfileSetup(false);
   }, []);
 
+  const saveDriverOnboardingSeen = useCallback(async (authToken, pendingKey) => {
+    await apiFetch('/auth/driver-onboarding', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${authToken}` },
+    });
+    if (isAccountSessionUnavailable(authToken)) return;
+    await AsyncStorage.removeItem(pendingKey);
+    setDriverOnboardingPending(false);
+    setDriverOnboardingSeen(true);
+  }, []);
+
+  // A save that failed earlier (offline) is retried on the next start or login;
+  // while the key exists the onboarding stays hidden.
+  useEffect(() => {
+    setDriverOnboardingPending(null);
+    if (!token || !userId || isDeletionLocked(accountDeletion)) return undefined;
+    let cancelled = false;
+    const pendingKey = driverOnboardingPendingKey(userId);
+    (async () => {
+      let pending = false;
+      try { pending = Boolean(await AsyncStorage.getItem(pendingKey)); } catch {}
+      if (cancelled) return;
+      setDriverOnboardingPending(pending);
+      if (!pending) return;
+      try { await saveDriverOnboardingSeen(token, pendingKey); } catch {}
+    })();
+    return () => { cancelled = true; };
+  }, [token, userId, accountDeletion, saveDriverOnboardingSeen]);
+
+  // Closes the onboarding at once; a network error never blocks the user.
+  const markDriverOnboardingSeen = useCallback(async () => {
+    setDriverOnboardingSeen(true);
+    if (!token || !userId) return;
+    const pendingKey = driverOnboardingPendingKey(userId);
+    setDriverOnboardingPending(true);
+    try {
+      await AsyncStorage.setItem(pendingKey, '1');
+      await saveDriverOnboardingSeen(token, pendingKey);
+    } catch (e) {
+      console.log('driver onboarding save error', e?.message);
+    }
+  }, [token, userId, saveDriverOnboardingSeen]);
+
   return (
     <AuthContext.Provider value={{ token, role, isTestAccount, userId, needsProfileSetup, loading, login, logout, selectRole, clearNeedsProfileSetup,
+      driverOnboardingSeen, driverOnboardingPending, markDriverOnboardingSeen,
       accountDeletion, deletionNotice,
       beginAccountDeletion: () => deletionFlowRef.current.begin(token),
       retryAccountDeletion: () => deletionFlowRef.current.retry(),

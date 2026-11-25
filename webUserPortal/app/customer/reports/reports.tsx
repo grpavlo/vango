@@ -28,7 +28,7 @@ type Report = {
   pagination: { page: number; pageSize: number; total: number; pages: number };
   customerRatings: { count: number; average: number | null; buckets: { five: number; four: number; threeOrLess: number } };
 };
-const statuses: Record<string, string> = { CREATED: "Створено", PENDING: "Очікує", ACCEPTED: "Прийнято", IN_PROGRESS: "Виконується", DELIVERED: "Доставлено", COMPLETED: "Завершено", CANCELLED: "Скасовано", REJECTED: "Відхилено" };
+const statuses: Record<string, string> = { CREATED: "Створено", PENDING: "Очікує", ACCEPTED: "Прийнято", IN_PROGRESS: "Виконується", DELIVERED: "Доставлено", COMPLETED: "Виконано", CANCELLED: "Скасовано", REJECTED: "Відхилено" };
 const format = (value: number | null | undefined) => value == null ? "—" : value.toLocaleString("uk-UA");
 const date = (value: string | null) => value ? new Date(value).toLocaleString("uk-UA", { timeZone: "UTC" }) : "—";
 const duration = (value: number | null) => value == null ? "—" : `${Math.floor(value / 60)} год ${value % 60} хв`;

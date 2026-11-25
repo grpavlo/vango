@@ -290,6 +290,12 @@ async function login(req, res) {
   }
 }
 
+// The field is excluded from the default scope, so read it explicitly.
+async function isDriverOnboardingSeen(userId) {
+  const row = await User.unscoped().findByPk(userId, { attributes: ['id', 'driverOnboardingSeenAt'] });
+  return Boolean(row && row.driverOnboardingSeenAt);
+}
+
 async function profile(req, res) {
   const u = req.user;
   const demo = await prepareTestAccount(u);
@@ -300,12 +306,14 @@ async function profile(req, res) {
     driverCompletedOrders,
     customerCompletedOrders,
     linkedPortalAdmin,
+    driverOnboardingSeen,
   ] = await Promise.all([
     getRoleRating(u.id, UserRole.DRIVER),
     getRoleRating(u.id, UserRole.CUSTOMER),
     getCompletedOrderCount(u.id, UserRole.DRIVER),
     getCompletedOrderCount(u.id, UserRole.CUSTOMER),
     findLinkedPortalAdmin(u),
+    isDriverOnboardingSeen(u.id),
   ]);
   res.json({
     ...testAccountMetadata(u, demo),
@@ -331,6 +339,7 @@ async function profile(req, res) {
     hasPortalAdminAccess: Boolean(linkedPortalAdmin),
     blocked: u.blocked,
     pushConsent: u.pushConsent,
+    driverOnboardingSeen,
   });
 }
 
@@ -503,7 +512,17 @@ async function updateRole(req, res) {
   const demo = await prepareTestAccount(req.user);
   req.user.role = role;
   await req.user.save();
-  res.json({ role: req.user.role, isAdmin: req.user.isAdmin, ...testAccountMetadata(req.user, demo) });
+  const driverOnboardingSeen = await isDriverOnboardingSeen(req.user.id);
+  res.json({ role: req.user.role, isAdmin: req.user.isAdmin, ...testAccountMetadata(req.user, demo), driverOnboardingSeen });
+}
+
+// Idempotent: the first timestamp is kept on repeated calls.
+async function markDriverOnboardingSeen(req, res) {
+  await User.unscoped().update(
+    { driverOnboardingSeenAt: new Date() },
+    { where: { id: req.user.id, driverOnboardingSeenAt: null } }
+  );
+  res.json({ driverOnboardingSeen: true });
 }
 
 async function updatePushToken(req, res) {
@@ -536,4 +555,5 @@ module.exports = {
   updateRole,
   updatePushToken,
   updatePushConsent,
+  markDriverOnboardingSeen,
 };

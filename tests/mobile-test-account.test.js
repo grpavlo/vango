@@ -18,6 +18,7 @@ function authHarness({metadata={},failRole=false}={}) {
     './accountDeletionFlow':{createAccountDeletionFlow:()=>flow,isDeletionLocked:()=>false},
     './accountDeletionApi':{},'./clearPersonalData':{},'./callbackRegistry':{clearCallbacks(){}},
     './notifications':{},'./notificationCenter':{async setNotificationCenterUser(){},pauseNotificationStorage(){}},
+    './driverOnboarding':load('src/driverOnboarding.js'),
     './api':{async apiFetch(url){calls.push(url);if(url==='/auth/role'&&failRole)throw Error('Offline');
       return {id:1,role:url==='/auth/role'?'DRIVER':'BOTH',...metadata}},isAccountSessionUnavailable:()=>false},
   });

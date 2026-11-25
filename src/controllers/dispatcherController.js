@@ -22,7 +22,7 @@ async function serializeOrders(orders) {
     attributes: ['id', 'orderId', 'fromUserId', 'toUserId', 'rating', 'comment', 'createdAt'],
     where: { orderId: { [Op.in]: ids } }, order: [['createdAt', 'DESC']], raw: true,
   }) : [];
-  return orders.map((model) => {
+  const result = orders.map((model) => {
     const order = model.toJSON();
     const ownRatings = ratings.filter((rating) => Number(rating.orderId) === Number(order.id));
     return {
@@ -31,6 +31,7 @@ async function serializeOrders(orders) {
       receivedRating: ownRatings.find((rating) => Number(rating.toUserId) === Number(order.customerId)) || null,
     };
   });
+  return require('../services/selectedDriverArrivalEta').attachSelectedDriverArrivalEta(result);
 }
 async function listOrders(req, res, next) {
   try {

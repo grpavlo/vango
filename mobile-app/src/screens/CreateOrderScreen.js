@@ -1,3 +1,5 @@
+import { useRouteDistance } from "../useRouteDistance";
+import RouteDistanceNotice from "../components/RouteDistanceNotice";
 import React, { useEffect, useState } from "react";
 import {
   View,
@@ -181,7 +183,7 @@ export default function CreateOrderScreen({ navigation }) {
   const [cargoHeight, setCargoHeight] = useState("");
   const [cargoWeight, setCargoWeight] = useState("");
   const [cargoVolume, setCargoVolume] = useState("0");
-  const [distance, setDistance] = useState(null);
+  const { distance, error: routeError, loading: routeLoading, retry: retryRoute } = useRouteDistance(pickup, dropoff);
   const [loadHelp, setLoadHelp] = useState(false);
   const [unloadHelp, setUnloadHelp] = useState(false);
   const [freeDate, setFreeDate] = useState(false);
@@ -249,28 +251,7 @@ export default function CreateOrderScreen({ navigation }) {
     };
   }, []);
 
-  useEffect(() => {
-    async function calcDistance() {
-      if (!pickup || !dropoff) {
-        setDistance(null);
-        return;
-      }
 
-      try {
-        const res = await fetch(
-          `https://router.project-osrm.org/route/v1/driving/${pickup.lon},${pickup.lat};${dropoff.lon},${dropoff.lat}?overview=false`
-        );
-        const data = await res.json();
-        if (data.routes && data.routes[0]) {
-          setDistance(Math.round(data.routes[0].distance / 1000));
-        }
-      } catch (err) {
-        console.log(err);
-      }
-    }
-
-    calcDistance();
-  }, [pickup, dropoff]);
 
   useEffect(() => {
     const l = parseLocaleNumber(cargoLength);
@@ -306,7 +287,6 @@ export default function CreateOrderScreen({ navigation }) {
     setCargoHeight("");
     setCargoWeight("");
     setCargoVolume("0");
-    setDistance(null);
   }
 
   function handleFreeDateChange(value) {
@@ -387,9 +367,7 @@ export default function CreateOrderScreen({ navigation }) {
       fd.append("unloadHelp", unloadHelp ? "true" : "false");
       fd.append("payment", payment);
       if (!isEffectiveLocalOrder) {
-        const finalPrice = agreedPrice
-          ? 0
-          : Math.round((systemPrice || 0) * (1 + adjust / 100));
+        const finalPrice = Math.round(parseLocaleNumber(systemPrice || 0) * (1 + adjust / 100));
         fd.append("price", String(finalPrice));
         fd.append("agreedPrice", agreedPrice ? "true" : "false");
       } else {
@@ -531,7 +509,8 @@ export default function CreateOrderScreen({ navigation }) {
           placeholder={"\u0412\u0430\u0433\u0430 \u0432\u0430\u043d\u0442\u0430\u0436\u0443"}
         />
 
-        {distance !== null && (
+        <RouteDistanceNotice error={routeError} loading={routeLoading} onRetry={retryRoute} />
+          {distance !== null && (
           <AppText style={{ marginTop: 8, color: "#6B7280" }}>
             ~{distance} {"\u043a\u043c \u043f\u043e \u0434\u043e\u0440\u043e\u0437\u0456"}
           </AppText>
@@ -657,7 +636,7 @@ export default function CreateOrderScreen({ navigation }) {
             value={pickupQuery}
             onChangeText={(text) => {
               setPickupQuery(text);
-              if (!text) setPickup(null);
+              setPickup((current) => current && text === formatPointAddress(current) ? current : null);
             }}
             onSelect={(point) => {
               setPickup(point);
@@ -686,7 +665,7 @@ export default function CreateOrderScreen({ navigation }) {
             value={dropoffQuery}
             onChangeText={(text) => {
               setDropoffQuery(text);
-              if (!text) setDropoff(null);
+              setDropoff((current) => current && text === formatPointAddress(current) ? current : null);
             }}
             onSelect={(point) => {
               setDropoff(point);
@@ -911,6 +890,7 @@ export default function CreateOrderScreen({ navigation }) {
             placeholder="Вага вантажу"
           />
 
+          <RouteDistanceNotice error={routeError} loading={routeLoading} onRetry={retryRoute} />
           {distance !== null && (
             <AppText style={{ marginTop: 8, color: "#6B7280" }}>
               ~{distance} км по дорозі
@@ -983,12 +963,10 @@ export default function CreateOrderScreen({ navigation }) {
                   <AppInput
                     style={[
                       { marginRight: 8, flex: 1 },
-                      agreedPrice && styles.disabledPriceInput,
                     ]}
-                    value={agreedPrice ? "" : systemPrice ? String(systemPrice) : ""}
+                    value={systemPrice ? String(systemPrice) : ""}
                     onChangeText={setSystemPrice}
                     keyboardType="number-pad"
-                    editable={!agreedPrice}
                   />
                   <CheckBox
                     value={agreedPrice}

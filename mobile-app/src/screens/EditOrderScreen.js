@@ -1,3 +1,6 @@
+import { useRouteDistance } from "../useRouteDistance";
+import RouteDistanceNotice from "../components/RouteDistanceNotice";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import React, { useEffect, useState } from "react";
 import {
   View,
@@ -116,7 +119,18 @@ function buildFlexibleSchedule(baseDate = new Date()) {
   return { loadFrom, loadTo, unloadFrom, unloadTo, freeDateUntil };
 }
 
+function buildQuickSchedule(timingOption) {
+  const now = new Date();
+  const loadFrom = timingOption === "WITHIN_1_HOUR"
+    ? new Date(now.getTime() + 60 * 60 * 1000) : now;
+  const loadTo = new Date(loadFrom.getTime() + 60 * 60 * 1000);
+  const unloadFrom = new Date(loadTo);
+  const unloadTo = new Date(unloadFrom.getTime() + 60 * 60 * 1000);
+  return { loadFrom, loadTo, unloadFrom, unloadTo };
+}
+
 export default function EditOrderScreen({ route, navigation }) {
+  const insets = useSafeAreaInsets();
   const { token } = useAuth();
   const toast = useToast();
   const { order } = route.params;
@@ -165,6 +179,10 @@ export default function EditOrderScreen({ route, navigation }) {
   );
   const [loadHelp, setLoadHelp] = useState(order.loadHelp);
   const [unloadHelp, setUnloadHelp] = useState(order.unloadHelp);
+  const [localTiming, setLocalTiming] = useState(() =>
+    ["ASAP", "WITHIN_1_HOUR", "SCHEDULED"].includes(order.timingOption)
+      ? order.timingOption : order.freeDate ? "SCHEDULED" : "ASAP"
+  );
   const [freeDate, setFreeDate] = useState(!!order.freeDate);
   const [payment, setPayment] = useState(order.payment || "cash");
   const [loadFrom, setLoadFrom] = useState(new Date(order.loadFrom));
@@ -175,12 +193,18 @@ export default function EditOrderScreen({ route, navigation }) {
     order.photos ? order.photos.map((p) => `${HOST_URL}${p}`) : []
   );
   const [description, setDescription] = useState(order.cargoType || "");
-  const [distance, setDistance] = useState(order.distance ?? null);
+  const { distance, error: routeError, loading: routeLoading, retry: retryRoute } = useRouteDistance(pickup, dropoff, {
+    pickup: initialPickupPoint,
+    dropoff: initialDropoffPoint,
+    distance: order.distance,
+  });
   const [systemPrice, setSystemPrice] = useState(order.price || null);
   const [agreedPrice, setAgreedPrice] = useState(!!order.agreedPrice);
   const isForcedLongDistance = isLongDistanceByDistance(distance);
   const isIntraCityOrder =
     !isForcedLongDistance && isIntraCityRoute(pickup?.city, dropoff?.city);
+
+  const isLocalQuickOrder = isIntraCityOrder && localTiming !== "SCHEDULED";
 
   useEffect(() => {
     const l = parseLocaleNumber(cargoLength);
@@ -190,28 +214,7 @@ export default function EditOrderScreen({ route, navigation }) {
     setCargoVolume(volume > 0 ? volume.toFixed(2) : "0");
   }, [cargoLength, cargoWidth, cargoHeight]);
 
-  useEffect(() => {
-    async function calcDistance() {
-      if (!pickup || !dropoff) {
-        setDistance(null);
-        return;
-      }
 
-      try {
-        const res = await fetch(
-          `https://router.project-osrm.org/route/v1/driving/${pickup.lon},${pickup.lat};${dropoff.lon},${dropoff.lat}?overview=false`
-        );
-        const data = await res.json();
-        if (data.routes && data.routes[0]) {
-          setDistance(Math.round(data.routes[0].distance / 1000));
-        }
-      } catch (err) {
-        console.log(err);
-      }
-    }
-
-    calcDistance();
-  }, [pickup, dropoff]);
 
   function handleFreeDateChange(value) {
     setFreeDate(value);
@@ -234,7 +237,12 @@ export default function EditOrderScreen({ route, navigation }) {
 
   async function save() {
     try {
-      const freeDateSchedule = freeDate ? buildFlexibleSchedule() : null;
+      const effectiveFreeDate = !isLocalQuickOrder && freeDate;
+      const preserveFreeDate = effectiveFreeDate && order.freeDate;
+      const schedule = isLocalQuickOrder ? buildQuickSchedule(localTiming)
+        : effectiveFreeDate && !preserveFreeDate ? buildFlexibleSchedule()
+        : { loadFrom, loadTo, unloadFrom, unloadTo, freeDateUntil: order.freeDateUntil };
+
 
       const fd = new FormData();
       fd.append(
@@ -279,25 +287,14 @@ export default function EditOrderScreen({ route, navigation }) {
         fd.append("cargoVolume", normalizeNumericForApi(cargoVolume));
       if (distance !== null) fd.append("distance", String(distance));
 
-      fd.append(
-        "loadFrom",
-        (freeDate ? freeDateSchedule.loadFrom : loadFrom).toISOString()
-      );
-      fd.append(
-        "loadTo",
-        (freeDate ? freeDateSchedule.loadTo : loadTo).toISOString()
-      );
-      fd.append(
-        "unloadFrom",
-        (freeDate ? freeDateSchedule.unloadFrom : unloadFrom).toISOString()
-      );
-      fd.append(
-        "unloadTo",
-        (freeDate ? freeDateSchedule.unloadTo : unloadTo).toISOString()
-      );
-      fd.append("freeDate", freeDate ? "true" : "false");
-      if (freeDate && freeDateSchedule?.freeDateUntil) {
-        fd.append("freeDateUntil", freeDateSchedule.freeDateUntil.toISOString());
+      if (isIntraCityOrder) fd.append("timingOption", localTiming);
+      for (const field of ["loadFrom", "loadTo", "unloadFrom", "unloadTo"]) {
+        fd.append(field, new Date(schedule[field]).toISOString());
+      }
+      // Sending unchanged freeDate=true makes the server restart its seven-day window.
+      if (!preserveFreeDate) fd.append("freeDate", effectiveFreeDate ? "true" : "false");
+      if (effectiveFreeDate && schedule.freeDateUntil) {
+        fd.append("freeDateUntil", new Date(schedule.freeDateUntil).toISOString());
       }
 
       fd.append("insurance", "false");
@@ -305,7 +302,7 @@ export default function EditOrderScreen({ route, navigation }) {
       fd.append("unloadHelp", unloadHelp ? "true" : "false");
       fd.append("payment", payment);
       if (!isIntraCityOrder) {
-        fd.append("price", agreedPrice ? "0" : String(Math.round(Number(systemPrice || 0))));
+        fd.append("price", String(Math.round(parseLocaleNumber(systemPrice || 0))));
         fd.append("agreedPrice", agreedPrice ? "true" : "false");
       } else {
         fd.append("agreedPrice", "false");
@@ -331,6 +328,7 @@ export default function EditOrderScreen({ route, navigation }) {
       toast.show("Змінено");
       navigation.pop(2);
     } catch (err) {
+      toast.show("Не вдалося зберегти зміни. Спробуйте ще раз");
       console.log(err);
     }
   }
@@ -353,7 +351,7 @@ export default function EditOrderScreen({ route, navigation }) {
       return;
     }
 
-    if (!freeDate) {
+    if (!freeDate && !isLocalQuickOrder) {
       const loadDate = new Date(loadFrom);
       const unloadDate = new Date(unloadFrom);
       loadDate.setHours(0, 0, 0, 0);
@@ -367,6 +365,12 @@ export default function EditOrderScreen({ route, navigation }) {
       }
     }
 
+    if (!freeDate && !isLocalQuickOrder &&
+        (loadTo <= loadFrom || unloadTo <= unloadFrom || unloadFrom < loadFrom)) {
+      toast.show("Перевірте дати й час завантаження та розвантаження");
+      return;
+    }
+
     Alert.alert("Підтвердження", "Зберегти зміни?", [
       { text: "Скасувати" },
       { text: "OK", onPress: save },
@@ -375,15 +379,18 @@ export default function EditOrderScreen({ route, navigation }) {
 
   return (
     <Screen hasFooter={hasFooter}>
+      <View style={{ paddingTop: insets.top, flexDirection: "row", alignItems: "center", paddingHorizontal: 16 }}>
+        <TouchableOpacity accessibilityLabel="Назад" style={styles.back} onPress={() => navigation.goBack()}>
+          <Ionicons name="arrow-back" size={32} color="#333" />
+        </TouchableOpacity>
+        <AppText style={{ flex: 1, fontSize: 22, fontWeight: "700", padding: 12 }}>Редагування замовлення</AppText>
+      </View>
       <KeyboardAwareScrollView
         keyboardShouldPersistTaps="handled"
         extraScrollHeight={80}
         enableOnAndroid
         showsVerticalScrollIndicator={false}
       >
-        <TouchableOpacity style={styles.back} onPress={() => navigation.goBack()}>
-          <Ionicons name="arrow-back" size={32} color="#333" />
-        </TouchableOpacity>
 
         <ScrollView
           contentContainerStyle={styles.container}
@@ -398,7 +405,7 @@ export default function EditOrderScreen({ route, navigation }) {
             value={pickupQuery}
             onChangeText={(text) => {
               setPickupQuery(text);
-              if (!text) setPickup(null);
+              setPickup((current) => current && text === formatPointAddress(current) ? current : null);
             }}
             onSelect={(point) => {
               setPickup(point);
@@ -420,7 +427,7 @@ export default function EditOrderScreen({ route, navigation }) {
             value={dropoffQuery}
             onChangeText={(text) => {
               setDropoffQuery(text);
-              if (!text) setDropoff(null);
+              setDropoff((current) => current && text === formatPointAddress(current) ? current : null);
             }}
             onSelect={(point) => {
               setDropoff(point);
@@ -433,6 +440,21 @@ export default function EditOrderScreen({ route, navigation }) {
             googleApiKey={GOOGLE_PLACES_API_KEY}
           />
 
+          {isIntraCityOrder && (
+            <>
+              <AppText style={styles.labelStandalone}>Коли потрібне авто</AppText>
+              <OptionSwitch
+                options={[
+                  { label: "Якнайшвидше", value: "ASAP" },
+                  { label: "До 1 год", value: "WITHIN_1_HOUR" },
+                  { label: "Запланувати", value: "SCHEDULED" },
+                ]}
+                value={localTiming}
+                onChange={setLocalTiming}
+              />
+            </>
+          )}
+          {!isLocalQuickOrder && (
           <View style={styles.freeDateBox}>
             <CheckBox
               value={freeDate}
@@ -447,7 +469,9 @@ export default function EditOrderScreen({ route, navigation }) {
             )}
           </View>
 
-          {!freeDate && (
+          )}
+
+          {!freeDate && !isLocalQuickOrder && (
             <>
               <View style={styles.section}>
                 <Ionicons name="arrow-down-circle" size={20} color={colors.green} />
@@ -463,17 +487,21 @@ export default function EditOrderScreen({ route, navigation }) {
                     date.getDate()
                   );
                   const to = new Date(loadTo);
-                  to.setFullYear(
-                    date.getFullYear(),
-                    date.getMonth(),
-                    date.getDate()
-                  );
+                  const dayOffset = Math.round((Date.UTC(to.getFullYear(), to.getMonth(), to.getDate()) -
+                    Date.UTC(loadFrom.getFullYear(), loadFrom.getMonth(), loadFrom.getDate())) / DAY_IN_MS);
+                  to.setFullYear(date.getFullYear(), date.getMonth(), date.getDate() + dayOffset);
                   setLoadFrom(from);
                   setLoadTo(to);
                 }}
                 style={{ marginTop: 0, marginBottom: 12 }}
                 placeholder="DD.MM.YYYY"
               />
+              <AppText>Кінець вікна завантаження</AppText>
+              <DateInput value={loadTo} onChange={(date) => {
+                const next = new Date(loadTo);
+                next.setFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+                setLoadTo(next);
+              }} />
               <View style={{ flexDirection: "row", gap: 8 }}>
                 <TimeInput
                   value={loadFrom}
@@ -503,17 +531,21 @@ export default function EditOrderScreen({ route, navigation }) {
                     date.getDate()
                   );
                   const to = new Date(unloadTo);
-                  to.setFullYear(
-                    date.getFullYear(),
-                    date.getMonth(),
-                    date.getDate()
-                  );
+                  const dayOffset = Math.round((Date.UTC(to.getFullYear(), to.getMonth(), to.getDate()) -
+                    Date.UTC(unloadFrom.getFullYear(), unloadFrom.getMonth(), unloadFrom.getDate())) / DAY_IN_MS);
+                  to.setFullYear(date.getFullYear(), date.getMonth(), date.getDate() + dayOffset);
                   setUnloadFrom(from);
                   setUnloadTo(to);
                 }}
                 style={{ marginTop: 0, marginBottom: 12 }}
                 placeholder="DD.MM.YYYY"
               />
+              <AppText>Кінець вікна розвантаження</AppText>
+              <DateInput value={unloadTo} onChange={(date) => {
+                const next = new Date(unloadTo);
+                next.setFullYear(date.getFullYear(), date.getMonth(), date.getDate());
+                setUnloadTo(next);
+              }} />
               <View style={{ flexDirection: "row", gap: 8 }}>
                 <TimeInput
                   value={unloadFrom}
@@ -572,6 +604,7 @@ export default function EditOrderScreen({ route, navigation }) {
             placeholder="Вага вантажу"
           />
 
+          <RouteDistanceNotice error={routeError} loading={routeLoading} onRetry={retryRoute} />
           {distance !== null && (
             <AppText style={{ marginTop: 8, color: "#6B7280" }}>
               ~{distance} {"\u043a\u043c \u043f\u043e \u0434\u043e\u0440\u043e\u0437\u0456"}
@@ -632,12 +665,10 @@ export default function EditOrderScreen({ route, navigation }) {
                   <AppInput
                     style={[
                       { marginRight: 8, flex: 1 },
-                      agreedPrice && styles.disabledPriceInput,
                     ]}
-                    value={agreedPrice ? "" : systemPrice ? String(systemPrice) : ""}
+                    value={systemPrice ? String(systemPrice) : ""}
                     onChangeText={setSystemPrice}
                     keyboardType="number-pad"
-                    editable={!agreedPrice}
                   />
                   <CheckBox
                     value={agreedPrice}
@@ -686,9 +717,8 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   back: {
-    position: "absolute",
-    top: 40,
-    left: 20,
+    minWidth: 44,
+    minHeight: 44,
     backgroundColor: "#fff",
     borderRadius: 20,
     padding: 6,

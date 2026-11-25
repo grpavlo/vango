@@ -31,7 +31,7 @@ const statusLabels = {
   CREATED: "Створено",
   ACCEPTED: "Водій в дорозі",
   IN_PROGRESS: "Водій отримав вантаж",
-  DELIVERED: "Замовлення доставлено",
+  DELIVERED: "Доставлено",
   COMPLETED: "Виконано",
   PENDING: "Очікує підтвердження",
   PENDING_CONFIRM: "Очікує підтвердження",
@@ -419,7 +419,7 @@ export default function MyOrdersScreen({ navigation, route }) {
   }
 
   function confirmDelete(id) {
-    Alert.alert("Підтвердження", "Видалити вантаж?", [
+    Alert.alert("Підтвердження", "Видалити замовлення?", [
       { text: "Скасувати" },
       { text: "OK", onPress: () => remove(id) },
     ]);
@@ -431,9 +431,10 @@ export default function MyOrdersScreen({ navigation, route }) {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
+      Alert.alert("Замовлення видалено");
       load();
     } catch (err) {
-      console.log(err);
+      Alert.alert('Не вдалося видалити замовлення', err?.message || 'Спробуйте ще раз');
     }
   }
 

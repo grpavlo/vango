@@ -71,7 +71,7 @@ const statusLabels = {
   CREATED: 'Створено',
   ACCEPTED: 'Водій в дорозі',
   IN_PROGRESS: 'Водій отримав вантаж',
-  DELIVERED: 'Замовлення доставлено',
+  DELIVERED: 'Доставлено',
   COMPLETED: 'Виконано',
   PENDING: 'Очікує підтвердження',
   CANCELLED: 'Скасовано',
@@ -84,7 +84,7 @@ const responseStatusLabelsDriver = {
   CALL_MADE: 'Дзвінок здійснений',
   PENDING_CONFIRM: 'Очікується рішення замовника',
   DISCUSSING: 'Ведеться обговорення',
-  COUNTER_OFFERED: 'Очікується рішення водія',
+  COUNTER_OFFERED: 'Замовник запропонував іншу ціну. Очікується ваше рішення',
   CONFIRMED: 'Підтверджено',
   DECLINED: 'Відхилено',
   REJECTED: 'Відхилено замовником',
@@ -413,7 +413,7 @@ function formatHistoryEntries(history) {
     }
     return {
       ...entry,
-      label: entry.label || statusLabels[entry.status] || entry.status,
+      label: (['DELIVERED', 'COMPLETED'].includes(entry.status) ? statusLabels[entry.status] : entry.label) || statusLabels[entry.status] || entry.status,
     };
   });
 }
@@ -566,8 +566,9 @@ export default function OrderDetailScreen({ route, navigation }) {
   const orderId = params.orderId ?? params.order?.id ?? null;
   const notificationReminderStep = params.notificationReminderStep ?? null;
   const notificationOpenedAt = params.notificationOpenedAt ?? null;
-  const { token, role } = useAuth();
+  const { token, role, userId } = useAuth();
   const [order, setOrder] = useState(role === 'DRIVER' ? null : initialOrder);
+  const isOwnOrder = userId != null && String(order?.customerId ?? order?.customer?.id) === String(userId);
   const [previewPhotoUri, setPreviewPhotoUri] = useState(null);
   const photoPreviewTouchStartRef = useRef(null);
   const closePhotoPreview = useCallback(() => setPreviewPhotoUri(null), []);
@@ -1031,6 +1032,7 @@ export default function OrderDetailScreen({ route, navigation }) {
 
   // ── New flow: Respond ──
   async function handleRespond() {
+    if (isOwnOrder) { Alert.alert('Власне замовлення', 'Не можна відгукуватися на власне замовлення'); return; }
     try {
       setRespondLoading(true);
       let payload = {};
@@ -1091,6 +1093,7 @@ export default function OrderDetailScreen({ route, navigation }) {
   }
 
   async function handleRespondImmediate() {
+    if (isOwnOrder) { Alert.alert('Власне замовлення', 'Не можна відгукуватися на власне замовлення'); return; }
     if (isCityOrder) return;
     try {
       setRespondLoading(true);
@@ -1337,9 +1340,10 @@ export default function OrderDetailScreen({ route, navigation }) {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
+      Alert.alert('Замовлення видалено');
       navigation.goBack();
     } catch (err) {
-      console.log(err);
+      Alert.alert('Не вдалося видалити замовлення', err?.message || 'Спробуйте ще раз');
     }
   }
 
@@ -1348,7 +1352,7 @@ export default function OrderDetailScreen({ route, navigation }) {
   }
 
   function confirmDelete() {
-    Alert.alert('Підтвердження', 'Видалити вантаж?', [
+    Alert.alert('Підтвердження', 'Видалити замовлення?', [
       { text: 'Скасувати' },
       { text: 'OK', onPress: remove },
     ]);
@@ -1569,7 +1573,7 @@ export default function OrderDetailScreen({ route, navigation }) {
 
   // ── Render: Response status badge ──
   function renderResponseBadge() {
-    if (!useNewFlow || role !== 'DRIVER' || !myResponse) return null;
+    if (!useNewFlow || role !== 'DRIVER' || !myResponse || ['ACCEPTED', 'IN_PROGRESS', 'DELIVERED', 'COMPLETED'].includes(order.status)) return null;
     const st = effectiveMyResponseStatus || myResponse.status;
     if (st === 'DECLINED' || st === 'EXPIRED') return null;
     const icon = responseStatusIconsSafe[st] || responseStatusIcons[st] || '';
@@ -1594,7 +1598,7 @@ export default function OrderDetailScreen({ route, navigation }) {
           <Text style={styles.resultRouteText}>
             {order.pickupCity || order.pickupLocation} → {order.dropoffCity || order.dropoffLocation}
           </Text>
-          <Text style={styles.resultPriceText}>{formatOrderPriceValue(order)}</Text>
+          <Text style={styles.resultPriceText}>{isCityOrder ? formatCityOfferSummary(myResponse) || formatOrderPriceValue(order) : `Ваша пропозиція: ${formatResponseFinalPrice(myResponse) || "ще не надіслана"}`}</Text>
         </View>
 
         <View style={styles.responseBadge}>
@@ -1636,6 +1640,7 @@ export default function OrderDetailScreen({ route, navigation }) {
 
   // ── Render: Actions (footer buttons) ──
   function renderActions() {
+    if (role === 'DRIVER' && isOwnOrder) return <Text>Не можна відгукуватися на власне замовлення</Text>;
     const buttons = [];
 
     if (useNewFlow && role === 'DRIVER') {
@@ -1904,6 +1909,7 @@ export default function OrderDetailScreen({ route, navigation }) {
   }
 
   function renderCityDriverActions() {
+    if (role === 'DRIVER' && isOwnOrder) return <Text>Не можна відгукуватися на власне замовлення</Text>;
     const buttons = [];
 
     if (!myResponse && order.status === 'CREATED') {
