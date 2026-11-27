@@ -10,3 +10,7 @@ SUPPORT_BOT_MODEL=gpt-4o-mini
 SUPPORT_TELEGRAM_BOT_TOKEN=
 SUPPORT_TELEGRAM_CHAT_ID=
 SUPPORT_TELEGRAM_WEBHOOK_SECRET=
+
+# Google Routes API key for server-side route distance (mobile app "Відстань").
+# Server key: restrict by IP, enable only "Routes API".
+GOOGLE_MAPS_API_KEY=

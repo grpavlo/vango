@@ -35,14 +35,22 @@ test('post-call display reads submitted offer, not customer price or draft', () 
   assert.match(render, /formatResponseFinalPrice\(myResponse\)/);
   assert.doesNotMatch(render, /Number\(finalPrice\)/);
 });
-test('route HTTP, empty route, network failure and valid distance', async () => {
+test('mobile route distance goes through backend; maps 404/5xx/network errors', async () => {
   const source = read('../../mobile-app/src/useRouteDistance.js');
-  const route = loadFunction(source, 'fetchRouteDistance');
+  assert.doesNotMatch(source.replace(/\/\/.*$/gm, ''), /osrm|googleapis/i);
+  const ast = ts.createSourceFile('s.js', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const node = ast.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === 'fetchRouteDistance');
+  const js = ts.transpileModule(node.getText(ast), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+  const route = vm.runInNewContext(`${js}; fetchRouteDistance`, { Number, Math, String, Error, TypeError, URLSearchParams, apiFetch: null, exports: {} });
   const point = {lat:50,lon:30};
-  const call = request => route(point,point,undefined,request);
-  assert.equal(await call(async()=>({ok:true,json:async()=>({code:'Ok',routes:[{distance:12345}]})})),12);
-  await assert.rejects(call(async()=>({ok:false})), /недоступний/);
-  await assert.rejects(call(async()=>({ok:true,json:async()=>({code:'NoRoute',routes:[]})})), /Не знайдено/);
+  let seen;
+  const call = request => route(point,{lat:51,lon:31},undefined,'tok',request);
+  assert.equal(await call(async(path,opts)=>{seen={path,opts};return {distanceKm:12.4};}),12);
+  assert.match(seen.path, /^\/orders\/route-distance\?pickupLat=50&pickupLon=30&dropoffLat=51&dropoffLon=31$/);
+  assert.equal(seen.opts.headers.Authorization, 'Bearer tok');
+  await assert.rejects(call(async()=>{throw Object.assign(Error('x'),{status:404});}), /Не знайдено/);
+  await assert.rejects(call(async()=>{throw Object.assign(Error('x'),{status:503});}), /недоступний/);
+  await assert.rejects(call(async()=>({distanceKm:'abc'})), /недоступний/);
   await assert.rejects(call(async()=>{throw new TypeError('Network request failed')}), /Network/);
 });
 test('changed addresses immediately hide old distance; stale requests cannot overwrite retry', async () => {

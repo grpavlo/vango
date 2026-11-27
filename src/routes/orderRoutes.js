@@ -27,6 +27,7 @@ const {
   responseReject,
   responseWithdraw,
   getOrderResponses,
+  getRouteDistance,
 } = require('../controllers/orderController');
 const { UserRole } = require('../models/user');
 
@@ -37,6 +38,7 @@ router.get('/', authenticate, authorize([UserRole.DRIVER]), listAvailableOrders)
 router.post('/:id/reserve', authenticate, authorize([UserRole.DRIVER]), reserveOrder);
 router.post('/:id/cancel-reserve', authenticate, authorize([UserRole.DRIVER, UserRole.CUSTOMER]), cancelReserve);
 router.get('/my', authenticate, listMyOrders);
+router.get('/route-distance', authenticate, getRouteDistance);
 router.get('/:id', authenticate, getOrder);
 router.post('/:id/accept', authenticate, authorize([UserRole.DRIVER]), acceptOrder);
 router.post('/:id/confirm-driver', authenticate, authorize([UserRole.CUSTOMER]), confirmDriver);

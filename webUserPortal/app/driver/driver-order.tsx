@@ -45,6 +45,7 @@ type DriverOrderData = {
   cargoType?: string;
   freeDateUntil?: string;
   loadFrom?: string;
+  loadTo?: string;
   timingOption?: string;
   loadHelp?: boolean;
   unloadHelp?: boolean;
@@ -235,12 +236,23 @@ function typeText(order: DriverOrderData) {
   return isLocal(order) ? "Місцеве перевезення" : "Далеке перевезення";
 }
 
+// Вікно завантаження «від–до»: той самий день — «27.11.2026, 09:00–18:00», інакше обидві дати.
+function windowRange(from: string, to: string | undefined, format: (value: string) => string) {
+  const start = new Date(from);
+  const end = to ? new Date(to) : null;
+  if (!end || Number.isNaN(end.getTime()) || Number.isNaN(start.getTime()) || end.getTime() <= start.getTime()) return format(from);
+  if (start.toDateString() === end.toDateString()) {
+    return `${format(from)}–${end.toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })}`;
+  }
+  return `${format(from)} – ${format(to as string)}`;
+}
+
 function scheduleText(order: DriverOrderData) {
   const timingOption = String(order.timingOption || "").trim().toUpperCase();
   if (timingOption === "ASAP") return "Якнайшвидше";
   if (timingOption === "WITHIN_1_HOUR" || timingOption === "WITHIN_HOUR") return "До 1 години";
   if (order.freeDateUntil) return `Вільна дата до ${dateTime(order.freeDateUntil)}`;
-  if (order.loadFrom) return dateTime(order.loadFrom);
+  if (order.loadFrom) return windowRange(order.loadFrom, order.loadTo, dateTime);
   return "Час подачі не вказано";
 }
 
@@ -346,7 +358,8 @@ function customerName(order: DriverOrderData) {
   if (fullName) return fullName;
   const storedName = cleanText(customer?.name);
   if (storedName && storedName.toLowerCase() !== "замовник") return storedName;
-  return cleanText(customer?.phone) || cleanText(customer?.email) || (customer?.id ? `Замовник № ${customer.id}` : "Замовник");
+  // Never fall back to phone/email: contacts are shown only via myResponse.customerPhone.
+  return customer?.id ? `Замовник № ${customer.id}` : "Замовник";
 }
 
 function initials(name: string) {
@@ -404,7 +417,7 @@ function DriverNegotiationPanel({
       <div><button type="button" onClick={() => setCounterOpen(false)}>Скасувати</button><button className="customer-primary" disabled={loading === "counter"}>{loading === "counter" ? "Надсилаємо..." : "Надіслати"}</button></div>
     </form>}
     {error && <p className="customer-form-error">{error}</p>}
-    {hasCustomerCounter ? <div className="negotiation-actions"><button className="customer-primary" type="button" onClick={onAccept} disabled={Boolean(loading)}>{loading === "accept" ? "Підтверджуємо..." : "Погодитись"}</button><button className="outline-action" type="button" onClick={() => setCounterOpen(true)} disabled={Boolean(loading)}>Своя ціна</button><button className="danger-action" type="button" onClick={onReject} disabled={Boolean(loading)}>{loading === "reject" ? "Відхиляємо..." : "Відхилити"}</button></div> : canSendCounter && !counterOpen ? <button className="outline-action" type="button" onClick={() => setCounterOpen(true)} disabled={Boolean(loading)}>Змінити свою ціну</button> : null}
+    {hasCustomerCounter ? <div className="negotiation-actions"><button className="customer-primary" type="button" onClick={onAccept} disabled={Boolean(loading)}>{loading === "accept" ? "Підтверджуємо..." : "Погодитись"}</button>{canSendCounter && !counterOpen && <button className="outline-action" type="button" onClick={() => setCounterOpen(true)} disabled={Boolean(loading)}>Своя ціна</button>}<button className="danger-action" type="button" onClick={onReject} disabled={Boolean(loading)}>{loading === "reject" ? "Відхиляємо..." : "Відхилити"}</button></div> : canSendCounter && !counterOpen ? <button className="outline-action" type="button" onClick={() => setCounterOpen(true)} disabled={Boolean(loading)}>Змінити свою ціну</button> : null}
   </section>;
 }
 
@@ -786,7 +799,7 @@ export default function DriverOrder({ proposal = false, orderId, stage }: { prop
       : profile && String(order.customerId ?? order.customer?.id) === String(profile.id) ? <section className="customer-card">Не можна відгукуватися на власне замовлення</section>
       : myResponse && !proposal && !isLocal(order) ? <DriverNegotiationPanel key={`${myResponse.status || myResponse.id}-${myResponse.finalPriceOffer || ""}-${myResponse.customerCounterPrice || ""}`} order={order} response={myResponse} loading={negotiationLoading} error={negotiationError} onAccept={acceptCounterOffer} onReject={rejectCounterOffer} onCounter={submitDriverCounterOffer}/>
       : !proposal ? <section className="customer-card driver-cta"><span><VIcon name="send" size={28}/></span><h3>Готові виконати замовлення?</h3><p>Укажіть свою ставку, мінімальну кількість годин і час прибуття.</p><a className="customer-primary" href={portalPath(`/driver/orders/${order.id}/proposal`)}>Запропонувати ціну</a><small>Замовник отримає пропозицію та підтвердить її</small></section>
-      : <form className="customer-card proposal-form" onSubmit={submitProposal}><div className="proposal-form-head"><span><VIcon name="send"/></span><div><h3>Дані для пропозиції</h3><p>Умови, які побачить замовник</p></div></div>{isLocal(order) ? <><label>Ставка, грн/год<input name="hourlyRate" type="number" min="1" value={hourlyRate} onChange={(event) => setHourlyRate(event.target.value)} required/></label><label>Мінімум годин<input name="minHours" type="number" min="1" step="0.5" value={minHours} onChange={(event) => setMinHours(event.target.value)} required/></label><fieldset><legend>Час прибуття</legend><div className="arrival-options"><label><input name="arrivalEta" value="UP_TO_15_MIN" type="radio"/>до 15 хв</label><label><input name="arrivalEta" value="UP_TO_30_MIN" type="radio" defaultChecked/>до 30 хв</label><label><input name="arrivalEta" value="UP_TO_1_HOUR" type="radio"/>до 1 год</label><label><input name="arrivalEta" value="SEVERAL_HOURS" type="radio"/>кілька годин</label><label><input name="arrivalEta" value="AT_APPOINTED_TIME" type="radio"/>на призначений час</label></div></fieldset></> : <><label>Фінальна ціна, грн<input name="finalPrice" type="number" min="0.01" step="0.01" value={proposalPrice} onChange={(event) => setPriceDraft({ orderId: order.id, value: event.target.value })} readOnly={!order.agreedPrice} required aria-describedby="proposal-price-hint"/></label><p id="proposal-price-hint" className="proposal-price-hint">{order.agreedPrice ? "Договірна ціна — вкажіть вашу пропозицію" : "Ціна встановлена замовником"}</p><label className="checkbox-line"><input name="immediateConfirm" type="checkbox"/> Підтвердити відразу</label></>}<div className="proposal-total"><span>{isLocal(order) ? "Разом за мінімальний час" : "Пропозиція водія"}</span><strong>{isLocal(order) ? localProposalTotal(hourlyRate, minHours) : price}</strong></div>{formError && <p className="customer-form-error">{formError}</p>}<button className="customer-primary" disabled={submitting}>{submitting ? "Надсилання..." : "Запропонувати ціну"}</button><small>Замовник отримає пропозицію та підтвердить її</small></form>}
+      : <form className="customer-card proposal-form" onSubmit={submitProposal}><div className="proposal-form-head"><span><VIcon name="send"/></span><div><h3>Дані для пропозиції</h3><p>Умови, які побачить замовник</p></div></div>{isLocal(order) ? <><label>Ставка, грн/год<input name="hourlyRate" type="number" min="1" value={hourlyRate} onChange={(event) => setHourlyRate(event.target.value)} required/></label><label>Мінімум годин<input name="minHours" type="number" min="1" step="0.5" value={minHours} onChange={(event) => setMinHours(event.target.value)} required/></label><fieldset><legend>Час прибуття</legend><div className="arrival-options"><label><input name="arrivalEta" value="UP_TO_15_MIN" type="radio"/>до 15 хв</label><label><input name="arrivalEta" value="UP_TO_30_MIN" type="radio" defaultChecked/>до 30 хв</label><label><input name="arrivalEta" value="UP_TO_1_HOUR" type="radio"/>до 1 год</label><label><input name="arrivalEta" value="SEVERAL_HOURS" type="radio"/>кілька годин</label><label><input name="arrivalEta" value="AT_APPOINTED_TIME" type="radio"/>на призначений час</label></div></fieldset></> : <>{order.agreedPrice && <label>Фінальна ціна, грн<input name="finalPrice" type="number" min="0.01" step="0.01" value={proposalPrice} onChange={(event) => setPriceDraft({ orderId: order.id, value: event.target.value })} required aria-describedby="proposal-price-hint"/></label>}<p id="proposal-price-hint" className="proposal-price-hint">{order.agreedPrice ? "Договірна ціна — вкажіть вашу пропозицію" : "Ціна встановлена замовником, змінити її не можна"}</p><label className="checkbox-line"><input name="immediateConfirm" type="checkbox"/> Підтвердити відразу</label></>}<div className="proposal-total"><span>{isLocal(order) ? "Разом за мінімальний час" : order.agreedPrice ? "Пропозиція водія" : "Ціна замовника"}</span><strong>{isLocal(order) ? localProposalTotal(hourlyRate, minHours) : price}</strong></div>{formError && <p className="customer-form-error">{formError}</p>}<button className="customer-primary" disabled={submitting}>{submitting ? "Надсилання..." : !isLocal(order) && !order.agreedPrice ? "Відгукнутися" : "Запропонувати ціну"}</button><small>Замовник отримає пропозицію та підтвердить її</small></form>}
       <OrderReceivedRatingCard rating={order.receivedRating} label="Оцінка від замовника"/>
       <DriverRatingCard order={order} customer={customer}/>
     </aside></div>

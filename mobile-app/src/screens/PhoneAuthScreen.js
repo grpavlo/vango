@@ -26,6 +26,7 @@ import { apiFetch } from '../api';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../AuthContext';
 import { formatUaPhoneInput, isCompleteUaPhone } from '../phoneMask';
+import { loadErrorMessage } from "../loadError";
 
 function extractCodeFromText(text) {
   const match = text?.match(/\b(\d{6})\b/);
@@ -103,7 +104,7 @@ export default function PhoneAuthScreen({ navigation }) {
         toast.show('Код надіслано на ваш номер');
       }
     } catch (err) {
-      toast.show(err.message || 'Не вдалося надіслати код');
+      toast.show(loadErrorMessage(err, 'Не вдалося надіслати код'));
     } finally {
       setLoading(false);
     }
@@ -125,7 +126,7 @@ export default function PhoneAuthScreen({ navigation }) {
       await login(data.token, data.role, data);
       toast.show('Вхід виконано');
     } catch (err) {
-      toast.show(err.message || 'Невірний код');
+      toast.show(loadErrorMessage(err, 'Невірний код'));
     } finally {
       setLoading(false);
     }

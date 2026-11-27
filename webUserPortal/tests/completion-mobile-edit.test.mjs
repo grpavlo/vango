@@ -98,7 +98,7 @@ function mobileHarness(overrides = {}) {
     apiFetch: async (path, options) => { assert.equal(path, '/orders/1'); assert.equal(options.method, 'PATCH'); submitted = options.body; },
   };
   for (const name of ['normalizeCityName','parseLocaleNumber','normalizeNumericForApi','isIntraCityRoute',
-    'isLongDistanceByDistance','formatSavedOrderPoint','buildDefaultSchedule','buildFlexibleSchedule','buildQuickSchedule','EditOrderScreen']) {
+    'isLongDistanceByDistance','formatRouteDistanceKm','formatSavedOrderPoint','buildDefaultSchedule','buildFlexibleSchedule','buildQuickSchedule','EditOrderScreen']) {
     vm.runInNewContext(code(mobile, name) + `;this.${name}=${name}`, context);
   }
   function nodes(node) { return !node || typeof node !== 'object' ? [] : [node, ...[node.props?.children].flat(Infinity).flatMap(nodes)]; }

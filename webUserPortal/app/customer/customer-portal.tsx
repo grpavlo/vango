@@ -60,6 +60,7 @@ type CustomerOrder = {
   unloadTo?: string;
   freeDate?: boolean;
   freeDateUntil?: string;
+  isDateOutdated?: boolean;
   updatedAt?: string;
   createdAt?: string;
   driver?: UserProfile | null;
@@ -80,7 +81,7 @@ type CustomerOrder = {
   loadHelp?: boolean;
   unloadHelp?: boolean;
   photos?: string[] | string;
-  history?: Array<{ status?: string; at?: string; photo?: string | string[]; photos?: string[] | string }>;
+  history?: Array<{ status?: string; at?: string; photo?: string | string[]; photos?: string[] | string; field?: string; fromPrice?: number | string | null; toPrice?: number | string | null; changedByRole?: string; changedById?: number | string }>;
   myRating?: RatingResult | null;
   receivedRating?: RatingResult | null;
 };
@@ -348,12 +349,30 @@ function isAsapOrder(order: Pick<CustomerOrder, "timingOption">) {
   return normalizedTimingOption(order.timingOption) === "ASAP";
 }
 
+function customerTime(date: Date) {
+  return date.toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" });
+}
+
+// Вікно «від–до»: «27.11.26, 09:00–18:00» або, якщо дні різні, «27.11.26, 09:00 – 28.11.26, 18:00».
+function customerDateRange(from?: string, to?: string) {
+  const start = from ? new Date(from) : null;
+  const end = to ? new Date(to) : null;
+  const validStart = start && !Number.isNaN(start.getTime()) ? start : null;
+  const validEnd = end && !Number.isNaN(end.getTime()) ? end : null;
+  if (!validStart) return customerDateTime(to);
+  if (!validEnd || validEnd.getTime() <= validStart.getTime()) return customerDateTime(from);
+  if (validStart.toDateString() === validEnd.toDateString()) {
+    return `${customerDateTime(from)}–${customerTime(validEnd)}`;
+  }
+  return `${customerDateTime(from)} – ${customerDateTime(to)}`;
+}
+
 function customerLoadDateTime(order: CustomerOrder) {
-  return isAsapOrder(order) ? ASAP_SCHEDULE_LABEL : customerDateTime(order.loadFrom);
+  return isAsapOrder(order) ? ASAP_SCHEDULE_LABEL : customerDateRange(order.loadFrom, order.loadTo);
 }
 
 function customerUnloadDateTime(order: CustomerOrder) {
-  return isAsapOrder(order) ? ASAP_SCHEDULE_LABEL : customerDateTime(order.unloadFrom || order.unloadTo);
+  return isAsapOrder(order) ? ASAP_SCHEDULE_LABEL : customerDateRange(order.unloadFrom, order.unloadTo);
 }
 
 function dateInputValue(value?: string) {
@@ -381,12 +400,20 @@ function dateTimeFromInputs(dateValue: FormDataEntryValue | null, timeValue: For
   return Number.isNaN(parsed.getTime()) ? fallbackDate : parsed;
 }
 
-function isOrderDateOutdated(order: CustomerOrder) {
+// Те саме правило, що на сервері (src/utils/orderLifecycle.js) і в застосунку:
+// замовлення застаріле з початку наступного дня після кінця вікна, а не з його початку.
+function isOrderDateOutdated(order: CustomerOrder, now = new Date()) {
   if (isAsapOrder(order)) return false;
-  const anchor = order.freeDate ? order.freeDateUntil || order.loadFrom : order.loadFrom;
+  if (typeof order.isDateOutdated === "boolean") return order.isDateOutdated;
+  const anchor = order.freeDate
+    ? order.freeDateUntil || order.unloadTo || order.loadTo || order.loadFrom
+    : order.unloadTo || order.loadTo || order.loadFrom;
   if (!anchor) return false;
-  const date = new Date(anchor);
-  return Number.isFinite(date.getTime()) && date.getTime() < Date.now();
+  const staleSince = new Date(anchor);
+  if (!Number.isFinite(staleSince.getTime())) return false;
+  staleSince.setHours(0, 0, 0, 0);
+  staleSince.setDate(staleSince.getDate() + 1);
+  return now.getTime() >= staleSince.getTime();
 }
 
 function orderDateUpdateHint(order: CustomerOrder, openedFromReminder: boolean) {
@@ -608,7 +635,7 @@ function orderSchedule(order: CustomerOrder) {
   const timingOption = normalizedTimingOption(order.timingOption);
   if (timingOption === "ASAP") return ASAP_SCHEDULE_LABEL;
   if (timingOption === "WITHIN_1_HOUR" || timingOption === "WITHIN_HOUR") return WITHIN_HOUR_SCHEDULE_LABEL;
-  return customerDateTime(order.loadFrom);
+  return customerDateRange(order.loadFrom, order.loadTo);
 }
 
 function toPhotoArray(value: unknown) {
@@ -666,6 +693,29 @@ function customerTimelineEntries(order: CustomerOrder, fallbackAt?: string): Cus
   const source = order.history?.length ? order.history : [{ status: fallbackStatus, at: fallbackAt }];
   const visible = source.filter((entry) => entry?.status);
   return visible.length ? visible : [{ status: fallbackStatus, at: fallbackAt }];
+}
+
+// Підпис запису хронології. Для PRICE_UPDATED — як у застосунку: хто, що і на яку суму.
+// Запис ціни безпосередньо перед «Прийнято» від того самого користувача — це погодження
+// ціни водія під час вибору, а не зміна.
+function customerTimelineLabel(entries: CustomerTimelineEntry[], index: number) {
+  const entry = entries[index];
+  if (entry?.status !== "PRICE_UPDATED") return customerStatusLabel(entry?.status);
+  const actors: Record<string, string> = { CUSTOMER: "Замовник", DRIVER: "Водій", BOTH: "Користувач" };
+  const actor = (entry.changedByRole && actors[entry.changedByRole]) || (entry.changedByRole ? "Користувач" : "Система");
+  const field = entry.field === "finalPrice" ? "фінальну ціну" : "ціну";
+  const fromNum = Number(entry.fromPrice);
+  const hasFrom = entry.fromPrice != null && entry.fromPrice !== "" && Number.isFinite(fromNum) && fromNum > 0;
+  const hasTo = entry.toPrice != null && entry.toPrice !== "" && Number.isFinite(Number(entry.toPrice));
+  if (!hasTo) return `${actor} змінив ${field}`;
+  const to = customerMoney(entry.toPrice);
+  const next = entries[index + 1];
+  const isAcceptance = next?.status === "ACCEPTED"
+    && !(entry.changedByRole && next.changedByRole && entry.changedByRole !== next.changedByRole)
+    && !(entry.changedById != null && next.changedById != null && String(entry.changedById) !== String(next.changedById));
+  if (isAcceptance) return `${actor} погодив ${field} ${to}`;
+  if (!hasFrom) return `${actor} запропонував ${field} ${to}`;
+  return `${actor} змінив ${field} з ${customerMoney(entry.fromPrice)} на ${to}`;
 }
 
 function customerTimelineClass(order: CustomerOrder, index: number, total: number) {
@@ -1109,6 +1159,8 @@ function LiveOrderDetailView({ order, responses, notification, onOrderUpdated, o
   const [deleting, setDeleting] = useState(false);
   const [completingDelivery, setCompletingDelivery] = useState(false);
   const [confirmDeliveryOpen, setConfirmDeliveryOpen] = useState(false);
+  const [cancelDriverOpen, setCancelDriverOpen] = useState(false);
+  const [cancellingDriver, setCancellingDriver] = useState(false);
   const [actionError, setActionError] = useState("");
   const driver = order.driver || order.candidateDriver || order.reservedDriver || null;
   const priceText = customerOrderPrice(order);
@@ -1117,6 +1169,9 @@ function LiveOrderDetailView({ order, responses, notification, onOrderUpdated, o
   const photoSections = orderPhotoSections(order);
   const canEdit = order.status === "CREATED" && !order.driverId;
   const canConfirmDelivery = order.status === "DELIVERED";
+  // Same rule as the mobile app: the customer can drop the selected driver
+  // until the driver has picked up the cargo.
+  const canCancelDriver = order.status === "ACCEPTED" && Boolean(order.driverId);
   const openedFromReminder = Boolean(notification?.data?.reminderStep);
   useEffect(() => {
     setDateHintDismissed(false);
@@ -1149,6 +1204,32 @@ function LiveOrderDetailView({ order, responses, notification, onOrderUpdated, o
       setDeleteOpen(false);
     } finally {
       setDeleting(false);
+    }
+  }
+
+  async function cancelSelectedDriver() {
+    if (cancellingDriver || !canCancelDriver) return;
+    const token = getStoredUserToken();
+    if (!token) {
+      window.location.href = portalPath("/");
+      return;
+    }
+    setCancellingDriver(true);
+    setActionError("");
+    try {
+      const updated = await customerApiFetch<CustomerOrder>(`/orders/${order.id}/cancel-confirmed-driver`, token, { method: "POST" });
+      onOrderUpdated(updated);
+      setCancelDriverOpen(false);
+      try {
+        onResponsesUpdated(await customerApiFetch<CustomerOrderResponse[]>(`/orders/${order.id}/responses`, token));
+      } catch {
+        // The order itself is already back in search; responses refresh on next load.
+      }
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Не вдалося скасувати водія");
+      setCancelDriverOpen(false);
+    } finally {
+      setCancellingDriver(false);
     }
   }
 
@@ -1187,11 +1268,14 @@ function LiveOrderDetailView({ order, responses, notification, onOrderUpdated, o
         <span className={`big-status ${orderTab(order.status) === "В роботі" ? "blue" : "green"}`}>{customerStatusLabel(order.status)}</span>
         {canEdit && <button className="order-edit-open order-delete-open" type="button" disabled={deleting} onClick={() => { setActionError(""); setDeleteOpen(true); }}>Видалити замовлення</button>}
         {canEdit && <button className="order-edit-open" type="button" onClick={() => setEditing(true)}><VIcon name="edit" size={18}/>Редагувати</button>}
+        {canCancelDriver && <button className="order-edit-open order-delete-open" type="button" disabled={cancellingDriver} onClick={() => { setActionError(""); setCancelDriverOpen(true); }}>{cancellingDriver ? "Скасовуємо..." : "Відмова водія"}</button>}
         {canConfirmDelivery && <button className="customer-primary order-confirm-delivery" type="button" onClick={() => { setActionError(""); setConfirmDeliveryOpen(true); }} disabled={completingDelivery}><VIcon name="check" size={18}/>{completingDelivery ? "Підтверджуємо..." : "Підтвердити доставку"}</button>}
       </div>
     </div>
 
     {deleteOpen && <CustomerSystemConfirm title="Видалити замовлення?" message="Замовлення буде видалено. Цю дію неможливо скасувати." confirmLabel="Видалити" loading={deleting} onConfirm={removeOrder} onCancel={() => setDeleteOpen(false)}/>}
+
+    {cancelDriverOpen && <CustomerSystemConfirm title="Відмова водія" message="Скасувати підтвердження цього водія і знову відправити замовлення в активний пошук?" confirmLabel="Так, скасувати" cancelLabel="Ні" loading={cancellingDriver} onConfirm={cancelSelectedDriver} onCancel={() => setCancelDriverOpen(false)}/>}
 
     {confirmDeliveryOpen && <CustomerSystemConfirm title="Підтвердити доставку?" message="Після підтвердження замовлення перейде в історію, а виконання буде завершено." confirmLabel="Підтвердити" loading={completingDelivery} onConfirm={confirmDelivery} onCancel={() => setConfirmDeliveryOpen(false)}/>}
 
@@ -1241,7 +1325,7 @@ function LiveOrderDetailView({ order, responses, notification, onOrderUpdated, o
       </div>
       <aside className="customer-card order-side">
         <h3>Стан замовлення</h3>
-        <div className="timeline">{timelineEntries.map((entry, index) => <p className={customerTimelineClass(order, index, timelineEntries.length)} key={`${entry.status}-${entry.at}-${index}`}><i/><span><strong>{customerStatusLabel(entry.status)}</strong><small>{customerDateTime(entry.at)}</small></span></p>)}</div>
+        <div className="timeline">{timelineEntries.map((entry, index) => <p className={customerTimelineClass(order, index, timelineEntries.length)} key={`${entry.status}-${entry.at}-${index}`}><i/><span><strong>{customerTimelineLabel(timelineEntries, index)}</strong><small>{customerDateTime(entry.at)}</small></span></p>)}</div>
       </aside>
     </div>
   </>;
@@ -1480,7 +1564,19 @@ function fallbackDistanceKm(from: GooglePoint, to: GooglePoint) {
   return earthRadiusKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function AddressFields() {
+// Mirrors normalizeCity/isIntraCityRoute in src/controllers/orderController.js:
+// the server creates a same-city order as LOCAL unless the route is over 70 km.
+function normalizedCity(value?: string | null) {
+  return String(value || "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function isSameCityLongDistance(pickup: GooglePoint | null, dropoff: GooglePoint | null, km: number | "") {
+  const from = normalizedCity(pickup?.city);
+  if (!from || from !== normalizedCity(dropoff?.city)) return false;
+  return !(typeof km === "number" && km > 70);
+}
+
+function AddressFields({ longDistance = false }: { longDistance?: boolean }) {
   const [pickup, setPickup] = useState<GooglePoint | null>(null);
   const [dropoff, setDropoff] = useState<GooglePoint | null>(null);
   const [distance, setDistance] = useState<{ text: string; km: number | ""; pending: boolean }>({ text: "", km: "", pending: false });
@@ -1531,6 +1627,7 @@ function AddressFields() {
       <VIcon name="route" size={18}/>
       <span>{distance.text || "Відстань з’явиться після вибору двох точок"}</span>
     </div>
+    {longDistance && !distance.pending && isSameCityLongDistance(pickup, dropoff, distance.km) && <p className="orange-notice">Обидві адреси у місті {pickup?.city}, тому замовлення буде оформлене як місцеве. Далеке перевезення — для маршрутів між різними населеними пунктами або понад 70 км.</p>}
     <input type="hidden" name="distanceKm" value={distance.km}/>
   </>;
 }
@@ -1641,6 +1738,10 @@ function CreateForm({ longDistance }: { longDistance: boolean }) {
       setSubmitError("Вкажіть опис вантажу");
       return;
     }
+    if (!photoFiles.some((file) => file instanceof File && file.size > 0)) {
+      setSubmitError("Додайте хоча б одне фото вантажу");
+      return;
+    }
 
     let schedule;
     try {
@@ -1701,7 +1802,7 @@ function CreateForm({ longDistance }: { longDistance: boolean }) {
   }
 
   return <form className="create-order-form" onSubmit={submit}>
-    <section className="customer-card form-section route-form"><div className="order-type-line"><div><small>Тип замовлення</small><strong>{longDistance ? "Далеке перевезення" : "Місцеве перевезення"}</strong></div><a href={portalPath("/customer/create")}>Змінити</a></div>{longDistance && <p className="orange-notice">Маршрут понад 70 км, тому замовлення буде оформлене як далеке.</p>}<AddressFields/></section>
+    <section className="customer-card form-section route-form"><div className="order-type-line"><div><small>Тип замовлення</small><strong>{longDistance ? "Далеке перевезення" : "Місцеве перевезення"}</strong></div><a href={portalPath("/customer/create")}>Змінити</a></div>{longDistance && <p className="orange-notice">Маршрут понад 70 км, тому замовлення буде оформлене як далеке.</p>}<AddressFields longDistance={longDistance}/></section>
     <div className="create-form-columns"><div>
       <section className="customer-card form-section"><div className="section-heading"><span><VIcon name="clock"/></span><div><h3>{longDistance ? "Дата та час" : "Коли потрібне авто"}</h3><p>{longDistance ? "Вікно завантаження і розвантаження" : "Оберіть швидкість подачі автомобіля"}</p></div></div>{!longDistance && <div className="choice-pills" role="group" aria-label="Час подачі автомобіля"><button type="button" className={arrival === "now" ? "active" : ""} aria-pressed={arrival === "now"} onClick={() => setArrival("now")}>Якнайшвидше</button><button type="button" className={arrival === "hour" ? "active" : ""} aria-pressed={arrival === "hour"} onClick={() => setArrival("hour")}>До 1 год</button><button type="button" className={arrival === "planned" ? "active" : ""} aria-pressed={arrival === "planned"} onClick={() => setArrival("planned")}>Запланувати</button></div>}
         {planned && <div className="create-schedule-fields">

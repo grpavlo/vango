@@ -1,17 +1,33 @@
 import { useEffect, useState } from 'react';
+import { apiFetch } from './api';
 
-export async function fetchRouteDistance(pickup, dropoff, signal, request = fetch) {
-  const res = await request(`https://router.project-osrm.org/route/v1/driving/${pickup.lon},${pickup.lat};${dropoff.lon},${dropoff.lat}?overview=false`, { signal });
-  if (!res.ok) throw new Error('Сервіс маршруту тимчасово недоступний');
-  const data = await res.json();
-  const meters = data.routes?.[0]?.distance;
-  if (data.code !== 'Ok' || typeof meters !== 'number' || !Number.isFinite(meters) || meters < 0) {
-    throw new Error('Не знайдено автомобільного маршруту між адресами');
+// Distance is calculated by our backend (Google Routes). The app must not call
+// third-party routing hosts directly: on Android 9 the TLS handshake with
+// router.project-osrm.org fails (SSLV3_ALERT_HANDSHAKE_FAILURE).
+export async function fetchRouteDistance(pickup, dropoff, signal, token, request = apiFetch) {
+  const params = new URLSearchParams({
+    pickupLat: String(pickup.lat),
+    pickupLon: String(pickup.lon),
+    dropoffLat: String(dropoff.lat),
+    dropoffLon: String(dropoff.lon),
+  });
+  let data;
+  try {
+    data = await request(`/orders/route-distance?${params.toString()}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      signal,
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError' || err instanceof TypeError || err?.message === 'Network request failed') throw err;
+    if (err?.status === 404) throw new Error('Не знайдено автомобільного маршруту між адресами');
+    throw new Error('Сервіс маршруту тимчасово недоступний');
   }
-  return Math.round(meters / 1000);
+  const km = Number(data?.distanceKm);
+  if (!Number.isFinite(km) || km < 0) throw new Error('Сервіс маршруту тимчасово недоступний');
+  return Math.round(km);
 }
 
-export function useRouteDistance(pickup, dropoff, savedRoute = null) {
+export function useRouteDistance(pickup, dropoff, savedRoute = null, token = null) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState({});
   const key = JSON.stringify([pickup?.lon, pickup?.lat, dropoff?.lon, dropoff?.lat, attempt]);
@@ -22,13 +38,13 @@ export function useRouteDistance(pickup, dropoff, savedRoute = null) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 15000);
     setState({ key, loading: true });
-    fetchRouteDistance(pickup, dropoff, controller.signal).then(distance => {
+    fetchRouteDistance(pickup, dropoff, controller.signal, token).then(distance => {
       if (active) setState({ key, distance });
     }).catch(err => {
-      if (active) setState({ key, error: err.name === 'AbortError' ? 'Час очікування маршруту вичерпано' : err.message === 'Network request failed' || err instanceof TypeError ? 'Не вдалося з’єднатися із сервісом маршруту. Перевірте інтернет' : err.message });
+      if (active) setState({ key, error: err.name === 'AbortError' ? 'Час очікування маршруту вичерпано' : err.message === 'Network request failed' || err instanceof TypeError ? 'Не вдалося розрахувати маршрут. Перевірте інтернет' : err.message });
     }).finally(() => clearTimeout(timer));
     return () => { active = false; clearTimeout(timer); controller.abort(); };
-  }, [key, ready, pickup, dropoff]);
+  }, [key, ready, pickup, dropoff, token]);
   const current = ready && state.key === key ? state : {};
   // A saved calculation belongs only to its original coordinates. Keep it while
   // refreshing that route, but never attach it to newly selected addresses.

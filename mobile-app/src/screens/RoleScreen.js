@@ -3,6 +3,7 @@ import { View, StyleSheet, Alert } from 'react-native';
 import { useAuth } from '../AuthContext';
 import AppButton from '../components/AppButton';
 import RoleSwitch from '../components/RoleSwitch';
+import { loadErrorMessage } from "../loadError";
 
 export default function RoleScreen({ navigation }) {
   const { selectRole } = useAuth();
@@ -11,7 +12,7 @@ export default function RoleScreen({ navigation }) {
     try {
       await selectRole(r, true);
     } catch (error) {
-      Alert.alert('Не вдалося змінити роль', error.message || 'Спробуйте ще раз');
+      Alert.alert('Не вдалося змінити роль', loadErrorMessage(error, 'Спробуйте ще раз'));
     }
   }
 

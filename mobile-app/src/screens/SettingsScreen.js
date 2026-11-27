@@ -12,6 +12,8 @@ import { colors } from "../components/Colors";
 import ProfileCardSkeleton from "../components/ProfileCardSkeleton";
 import HeaderActions from "../components/HeaderActions";
 import appConfig from "../../app.json";
+import LoadErrorNotice from "../components/LoadErrorNotice";
+import { loadErrorMessage } from "../loadError";
 
 const appVersion = appConfig?.expo?.version;
 
@@ -29,6 +31,8 @@ export default function SettingsScreen({ navigation }) {
   const { logout, role, selectRole, token } = useAuth();
   const [user, setUser] = useState(null);
   const [loadingProfile, setLoadingProfile] = useState(true);
+  const [profileError, setProfileError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -49,13 +53,15 @@ export default function SettingsScreen({ navigation }) {
           me.selfiePhoto = driverProfile.selfiePhoto;
         }
         setUser(me);
-      } catch {
+        setProfileError("");
+      } catch (err) {
+        setProfileError(loadErrorMessage(err, "Не вдалося завантажити профіль. Спробуйте ще раз."));
       } finally {
         setLoadingProfile(false);
       }
     }
     load();
-  }, [token]);
+  }, [token, reloadKey]);
 
   useFocusEffect(
     useCallback(() => {
@@ -74,7 +80,9 @@ export default function SettingsScreen({ navigation }) {
             me.selfiePhoto = driverProfile.selfiePhoto;
           }
           setUser(me);
-        } catch {
+          setProfileError("");
+        } catch (err) {
+          if (isActive) setProfileError(loadErrorMessage(err, "Не вдалося завантажити профіль. Спробуйте ще раз."));
         } finally {
           if (isActive) setLoadingProfile(false);
         }
@@ -100,6 +108,7 @@ export default function SettingsScreen({ navigation }) {
           me.selfiePhoto = driverProfile.selfiePhoto;
         }
         setUser(me);
+        setProfileError("");
       } catch (error) {
         Alert.alert('Не вдалося змінити роль', error.message || 'Спробуйте ще раз');
       } finally {
@@ -145,6 +154,28 @@ export default function SettingsScreen({ navigation }) {
 
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+      {/* Profile could not be loaded (e.g. no connection): say so, and keep
+          "Вийти" reachable — logging out does not need the server. */}
+      {!loadingProfile && !user && profileError ? (
+        <View style={styles.profileCard}>
+          <LoadErrorNotice
+            variant="card"
+            title="Не вдалося завантажити профіль"
+            message={profileError}
+            onRetry={() => setReloadKey((n) => n + 1)}
+          />
+          <AppButton
+            title="Вийти"
+            onPress={logout}
+            color={colors.surface}
+            textStyle={styles.offlineLogoutText}
+            style={[styles.logoutButton, styles.offlineLogoutButton]}
+          />
+        </View>
+      ) : null}
+      {user && profileError ? (
+        <LoadErrorNotice message={profileError} onRetry={() => setReloadKey((n) => n + 1)} />
+      ) : null}
       {loadingProfile ? (
         <ProfileCardSkeleton />
       ) : (
@@ -411,6 +442,14 @@ const styles = StyleSheet.create({
   roleSub: {
     fontSize: 14,
     color: colors.gray500,
+  },
+  offlineLogoutButton: {
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: colors.gray300,
+  },
+  offlineLogoutText: {
+    color: colors.gray700,
   },
   logoutButton: {
     width: "100%",

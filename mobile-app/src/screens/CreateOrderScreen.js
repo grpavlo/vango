@@ -102,6 +102,11 @@ async function storeLocationCoords(coords) {
   );
 }
 
+function sameCityLocalHint(city) {
+  const name = String(city || "").trim();
+  return `Обидві адреси ${name ? `у місті ${name}` : "в одному місті"}, тому замовлення буде оформлене як місцеве. Далеке перевезення — для маршрутів між різними населеними пунктами або понад 70 км.`;
+}
+
 function isIntraCityRoute(pickupCity, dropoffCity) {
   const pickup = normalizeCityName(pickupCity);
   const dropoff = normalizeCityName(dropoffCity);
@@ -183,7 +188,7 @@ export default function CreateOrderScreen({ navigation }) {
   const [cargoHeight, setCargoHeight] = useState("");
   const [cargoWeight, setCargoWeight] = useState("");
   const [cargoVolume, setCargoVolume] = useState("0");
-  const { distance, error: routeError, loading: routeLoading, retry: retryRoute } = useRouteDistance(pickup, dropoff);
+  const { distance, error: routeError, loading: routeLoading, retry: retryRoute } = useRouteDistance(pickup, dropoff, null, token);
   const [loadHelp, setLoadHelp] = useState(false);
   const [unloadHelp, setUnloadHelp] = useState(false);
   const [freeDate, setFreeDate] = useState(false);
@@ -212,6 +217,10 @@ export default function CreateOrderScreen({ navigation }) {
     ? ORDER_TYPE_LOCAL
     : selectedOrderType;
   const isLocalSelected = effectiveOrderType === ORDER_TYPE_LOCAL;
+  // The customer asked for a long-distance order, but both addresses are in
+  // the same city, so it is created as local (same rule on the server).
+  const isLongDistanceDowngradedToLocal =
+    selectedOrderType === ORDER_TYPE_LONG_DISTANCE && isLocalSelected && isSameCityRoute;
   const isLocalQuickOrder =
     isLocalSelected && localTiming !== TIMING_SCHEDULED;
   const isEffectiveLocalOrder = isLocalSelected;
@@ -621,7 +630,11 @@ export default function CreateOrderScreen({ navigation }) {
             </AppText>
           )}
 
-          {isLocalSelected && (
+          {isLongDistanceDowngradedToLocal ? (
+            <AppText style={styles.longDistanceHint}>
+              {sameCityLocalHint(pickup?.city)}
+            </AppText>
+          ) : isLocalSelected && (
             <AppText style={styles.localDistanceHint}>
               {LOCAL_DISTANCE_HINT_TEXT}
             </AppText>

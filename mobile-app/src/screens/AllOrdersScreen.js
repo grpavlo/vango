@@ -31,6 +31,8 @@ import { GOOGLE_PLACES_API_KEY } from "../config";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useToast } from "../components/Toast";
 import { subscribeOrderChanges } from "../orderChangeEvents";
+import LoadErrorNotice from "../components/LoadErrorNotice";
+import { loadErrorMessage } from "../loadError";
 
 // iOS cannot present the filter modal while the onboarding modal is still fading out.
 const OPEN_FILTERS_DELAY_MS = Platform.OS === "ios" ? 450 : 0;
@@ -49,6 +51,7 @@ export default function AllOrdersScreen({ navigation, route }) {
   const [dropoffPoint, setDropoffPoint] = useState(null);
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const [filtersVisible, setFiltersVisible] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [radius, setRadius] = useState("30");
@@ -615,6 +618,7 @@ export default function AllOrdersScreen({ navigation, route }) {
 
       if (currentFetchId !== fetchIdRef.current) return;
       setOrders(list);
+      setLoadError("");
 
       // if (!(pickupPoint && dropoffPoint) && radius && origin) {
       //   const r = parseFloat(radius);
@@ -656,6 +660,9 @@ export default function AllOrdersScreen({ navigation, route }) {
       setLoading(false);
     } catch (err) {
       console.log(err);
+      if (currentFetchId === fetchIdRef.current) {
+        setLoadError(loadErrorMessage(err, "Не вдалося завантажити замовлення. Спробуйте ще раз."));
+      }
       setLoading(false);
     }
   }
@@ -1150,6 +1157,7 @@ export default function AllOrdersScreen({ navigation, route }) {
             onPress={() => setFiltersVisible(true)}
             style={styles.toggle}
           />
+          <LoadErrorNotice message={loadError} onRetry={refresh} retrying={refreshing || loading} />
           <Modal
             visible={filtersVisible}
             animationType="slide"

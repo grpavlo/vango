@@ -9,6 +9,7 @@ import { colors } from '../components/Colors';
 import { apiFetch } from '../api';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../AuthContext';
+import { loadErrorMessage } from "../loadError";
 
 export default function LoginScreen({ navigation }) {
   const toast = useToast();
@@ -41,7 +42,7 @@ export default function LoginScreen({ navigation }) {
       toast.show('Вхід виконано');
       // Navigation is handled by root navigator based on auth state
     } catch (err) {
-      const msg = err.message || 'Помилка входу';
+      const msg = loadErrorMessage(err, 'Помилка входу');
       setError(msg);
       toast.show(msg);
 

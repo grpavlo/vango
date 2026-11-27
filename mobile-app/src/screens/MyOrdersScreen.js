@@ -19,6 +19,8 @@ import AppInput from "../components/AppInput";
 import { apiFetch, HOST_URL } from "../api";
 import { useAuth } from "../AuthContext";
 import OrderCardSkeleton from "../components/OrderCardSkeleton";
+import LoadErrorNotice from "../components/LoadErrorNotice";
+import { loadErrorMessage } from "../loadError";
 import { markOrderUpdatesSeen, reconcileOrderUpdates } from "../orderUpdates";
 import { subscribeOrderChanges } from "../orderChangeEvents";
 import { openLocationInMaps } from "../maps";
@@ -51,6 +53,7 @@ export default function MyOrdersScreen({ navigation, route }) {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState("");
   const wsRef = useRef(null);
   const [filter, setFilter] = useState("active");
   const [editedFinal, setEditedFinal] = useState({}); // { [orderId]: "12345" }
@@ -76,9 +79,11 @@ export default function MyOrdersScreen({ navigation, route }) {
         headers: { Authorization: `Bearer ${token}` },
       });
       setOrders(data);
+      setLoadError("");
       setLoading(false);
     } catch (err) {
       console.log(err);
+      setLoadError(loadErrorMessage(err, "Не вдалося завантажити замовлення. Спробуйте ще раз."));
       setLoading(false);
     }
   }
@@ -1049,6 +1054,7 @@ export default function MyOrdersScreen({ navigation, route }) {
         </View>
       )}
       </View>
+      <LoadErrorNotice message={loadError} onRetry={refresh} retrying={refreshing || loading} />
       <KeyboardAwareFlatList
         data={filtered}
         renderItem={renderItem}

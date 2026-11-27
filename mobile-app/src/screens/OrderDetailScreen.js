@@ -653,7 +653,9 @@ export default function OrderDetailScreen({ route, navigation }) {
 
   const useNewFlow = FEATURE_FLAGS.NEW_RESPONSE_FLOW;
   const HALF_FINAL_PRICE_INPUT_HEIGHT = 0;
-  const actionAreaBottom = Platform.OS === 'ios' ? keyboardHeight + 20 : 20;
+  // На Android з edgeToEdgeEnabled вікно не зменшується під клавіатуру,
+  // тож нижній блок (поле фінальної ціни) піднімаємо вручну на обох платформах.
+  const actionAreaBottom = keyboardHeight + 20;
   const isCityOrder = Boolean(order?.isIntraCity);
   const cityOrderKey = useMemo(() => getOrderCityKey(order), [order?.pickupCity, order?.dropoffCity, order?.id]);
   const cityTemplateStorageKey = useMemo(
@@ -1056,8 +1058,9 @@ export default function OrderDetailScreen({ route, navigation }) {
           arrivalEta: cityArrivalEta,
         };
       } else {
-        const finalPriceNumber = Number(finalPrice);
-        if (finalPrice === '' || !Number.isFinite(finalPriceNumber) || finalPriceNumber <= 0) {
+        const offerPrice = driverOfferPrice();
+        const finalPriceNumber = Number(offerPrice);
+        if (offerPrice === '' || !Number.isFinite(finalPriceNumber) || finalPriceNumber <= 0) {
           Alert.alert('\u041f\u043e\u0442\u0440\u0456\u0431\u043d\u0430 \u0446\u0456\u043d\u0430', '\u0412\u043a\u0430\u0436\u0456\u0442\u044c \u0444\u0456\u043d\u0430\u043b\u044c\u043d\u0443 \u0446\u0456\u043d\u0443');
           setRespondLoading(false);
           return;
@@ -1092,14 +1095,24 @@ export default function OrderDetailScreen({ route, navigation }) {
     }
   }
 
+  // Водій може запропонувати свою ціну лише для «Договірної»; інакше — ціна замовника.
+  function driverOfferPrice() {
+    if (order?.agreedPrice) return finalPrice;
+    const customerPrice = Number(order?.price);
+    return Number.isFinite(customerPrice) && customerPrice > 0
+      ? String(Math.round(customerPrice))
+      : finalPrice;
+  }
+
   async function handleRespondImmediate() {
     if (isOwnOrder) { Alert.alert('Власне замовлення', 'Не можна відгукуватися на власне замовлення'); return; }
     if (isCityOrder) return;
     try {
       setRespondLoading(true);
       const payload = { immediateConfirm: true };
-      const finalPriceNumber = Number(finalPrice);
-      if (finalPrice === '' || !Number.isFinite(finalPriceNumber) || finalPriceNumber <= 0) {
+      const offerPrice = driverOfferPrice();
+      const finalPriceNumber = Number(offerPrice);
+      if (offerPrice === '' || !Number.isFinite(finalPriceNumber) || finalPriceNumber <= 0) {
         Alert.alert('\u041f\u043e\u0442\u0440\u0456\u0431\u043d\u0430 \u0446\u0456\u043d\u0430', '\u0412\u043a\u0430\u0436\u0456\u0442\u044c \u0444\u0456\u043d\u0430\u043b\u044c\u043d\u0443 \u0446\u0456\u043d\u0443');
         setRespondLoading(false);
         return;
@@ -2613,7 +2626,7 @@ export default function OrderDetailScreen({ route, navigation }) {
             <AppText style={{ fontWeight: 'bold', marginRight: 8 }}>
               Фінальна ціна:
             </AppText>
-            {order.status === 'CREATED' && !myResponse ? (
+            {order.status === 'CREATED' && !myResponse && order.agreedPrice ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, paddingHorizontal: 8 }}>
               <AppInput
                 ref={priceInputRef}
@@ -2643,6 +2656,13 @@ export default function OrderDetailScreen({ route, navigation }) {
               </AppText>
             )}
           </View>
+          {order.status === 'CREATED' && !myResponse && (
+            <AppText style={{ marginTop: 4, color: '#6B7280', fontSize: 13 }}>
+              {order.agreedPrice
+                ? 'Договірна ціна — вкажіть вашу пропозицію'
+                : 'Ціна встановлена замовником, змінити її не можна'}
+            </AppText>
+          )}
         </View>
       )}
 

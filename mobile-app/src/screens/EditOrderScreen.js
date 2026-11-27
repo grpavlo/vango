@@ -34,8 +34,14 @@ const FREE_DATE_TTL_DAYS = 7;
 const ORDER_TYPE_LOCAL = "LOCAL";
 const ORDER_TYPE_LONG_DISTANCE = "LONG_DISTANCE";
 const LONG_DISTANCE_THRESHOLD_KM = 70;
-const INTRA_CITY_HINT_TEXT =
-  "Створіть замовлення та вибирайте найвигідніше серед пропозицій від водіїв";
+const INTRA_CITY_HINT_TEXT = "Водії надішлють пропозиції з погодинною оплатою";
+
+// Saved distances come from the server with full precision (e.g. 3.5729).
+function formatRouteDistanceKm(value) {
+  const km = Number(value);
+  if (!Number.isFinite(km) || km < 0) return null;
+  return String(Math.round(km * 10) / 10).replace(".", ",");
+}
 
 function normalizeCityName(value) {
   return String(value || "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -197,7 +203,7 @@ export default function EditOrderScreen({ route, navigation }) {
     pickup: initialPickupPoint,
     dropoff: initialDropoffPoint,
     distance: order.distance,
-  });
+  }, token);
   const [systemPrice, setSystemPrice] = useState(order.price || null);
   const [agreedPrice, setAgreedPrice] = useState(!!order.agreedPrice);
   const isForcedLongDistance = isLongDistanceByDistance(distance);
@@ -605,9 +611,10 @@ export default function EditOrderScreen({ route, navigation }) {
           />
 
           <RouteDistanceNotice error={routeError} loading={routeLoading} onRetry={retryRoute} />
-          {distance !== null && (
+          {/* Do not show an old distance next to a route error: it contradicts it. */}
+          {distance !== null && !routeError && formatRouteDistanceKm(distance) !== null && (
             <AppText style={{ marginTop: 8, color: "#6B7280" }}>
-              ~{distance} {"\u043a\u043c \u043f\u043e \u0434\u043e\u0440\u043e\u0437\u0456"}
+              ~{formatRouteDistanceKm(distance)} {"\u043a\u043c \u043f\u043e \u0434\u043e\u0440\u043e\u0437\u0456"}
             </AppText>
           )}
 

@@ -15,6 +15,13 @@ const { SERVICE_FEE_PERCENT } = require("../config");
 
 const { broadcastOrder, broadcastDelete } = require("../ws");
 const { sendUserNotification } = require("../utils/push");
+const {
+  RouteDistanceError,
+  ROUTE_NO_ROUTE,
+  parseRoutePoints,
+  computeRouteDistanceKm,
+  getDrivingDistanceKm,
+} = require("../services/routeDistance");
 const { getCompletedOrderCounts, getRoleRatings } = require("../utils/ratingStats");
 const {
   getOrderLifecycle,
@@ -251,11 +258,33 @@ function parseOrderHistory(history) {
   return [];
 }
 
+const DRIVER_CONTACT_VISIBLE_STATUSES = new Set([
+  OrderStatus.ACCEPTED,
+  OrderStatus.IN_PROGRESS,
+  OrderStatus.DELIVERED,
+  OrderStatus.COMPLETED,
+]);
+
+// Drivers get customer contacts only through their own response
+// (customerPhone, see canShareCustomerContacts) or once they are the assigned
+// driver. The raw customer record must not leak them earlier.
+function hideCustomerContactsFromDriver(orderJson, user) {
+  if (!orderJson?.customer || typeof orderJson.customer !== "object") return;
+  const isAssignedDriver =
+    hasOrderUserId(orderJson.driverId, user?.id) &&
+    DRIVER_CONTACT_VISIBLE_STATUSES.has(orderJson.status);
+  if (isAssignedDriver) return;
+  const { phone, email, ...publicCustomer } = orderJson.customer;
+  orderJson.customer = publicCustomer;
+}
+
 function sanitizeOrderForUser(orderJson, user) {
   if (!orderJson || !user) return orderJson;
   if (user.isAdmin || user.role === "ADMIN" || canUserViewCustomerSide(user, orderJson)) {
     return orderJson;
   }
+
+  hideCustomerContactsFromDriver(orderJson, user);
 
   const history = parseOrderHistory(orderJson.history);
   if (!history.length) return orderJson;
@@ -532,33 +561,20 @@ function isFiniteCoordinate(value) {
   return Number.isFinite(Number(value));
 }
 
-async function getDrivingDistanceKm(
-  pickupLat,
-  pickupLon,
-  dropoffLat,
-  dropoffLon
-) {
-  if (
-    !isFiniteCoordinate(pickupLat) ||
-    !isFiniteCoordinate(pickupLon) ||
-    !isFiniteCoordinate(dropoffLat) ||
-    !isFiniteCoordinate(dropoffLon)
-  ) {
-    return null;
+async function getRouteDistance(req, res) {
+  const { pickupLat, pickupLon, dropoffLat, dropoffLon } = req.query;
+  if (!parseRoutePoints(pickupLat, pickupLon, dropoffLat, dropoffLon)) {
+    return res.status(400).json({ message: "Некоректні координати адрес" });
   }
-
   try {
-    const resRoute = await fetch(
-      `https://router.project-osrm.org/route/v1/driving/${Number(pickupLon)},${Number(pickupLat)};${Number(dropoffLon)},${Number(dropoffLat)}?overview=false`
-    );
-    if (!resRoute.ok) return null;
-
-    const data = await resRoute.json();
-    const meters = Number(data?.routes?.[0]?.distance);
-    return Number.isFinite(meters) ? meters / 1000 : null;
+    const distanceKm = await computeRouteDistanceKm(pickupLat, pickupLon, dropoffLat, dropoffLon);
+    return res.json({ distanceKm });
   } catch (err) {
-    console.log(err);
-    return null;
+    if (err instanceof RouteDistanceError && err.code === ROUTE_NO_ROUTE) {
+      return res.status(404).json({ message: "Не знайдено автомобільного маршруту між адресами" });
+    }
+    console.warn("[getRouteDistance]", err?.message || err);
+    return res.status(503).json({ message: "Сервіс маршруту тимчасово недоступний" });
   }
 }
 
@@ -3013,8 +3029,12 @@ async function respondToOrder(req, res) {
       }
     }
     let finalPriceOffer = null;
+    const customerFixedPrice = roundPriceValue(order.price);
     if (isIntraCity) {
       finalPriceOffer = null;
+    } else if (!order.agreedPrice && customerFixedPrice && customerFixedPrice > 0) {
+      // Ціну встановив замовник (не «Договірна») — водій не може її змінити.
+      finalPriceOffer = customerFixedPrice;
     } else {
       const rawFinalPrice = req.body?.finalPrice;
       const hasExplicitFinalPrice =
@@ -3594,4 +3614,5 @@ module.exports = {
   responseReject,
   responseWithdraw,
   getOrderResponses,
+  getRouteDistance,
 };

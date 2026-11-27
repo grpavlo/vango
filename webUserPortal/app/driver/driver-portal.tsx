@@ -51,6 +51,7 @@ type DriverAvailableOrder = {
   cargoWeight?: number | string;
   freeDateUntil?: string;
   loadFrom?: string;
+  loadTo?: string;
   timingOption?: string;
   price?: number | string | null;
   finalPrice?: number | string | null;
@@ -305,12 +306,23 @@ function savedSearchHref(item: DriverSavedSearch) {
   return query ? `/driver/map?${query}` : "/driver/map";
 }
 
+// Вікно завантаження «від–до»: той самий день — «27.11.2026, 09:00–18:00», інакше обидві дати.
+function windowRange(from: string, to: string | undefined, format: (value: string) => string) {
+  const start = new Date(from);
+  const end = to ? new Date(to) : null;
+  if (!end || Number.isNaN(end.getTime()) || Number.isNaN(start.getTime()) || end.getTime() <= start.getTime()) return format(from);
+  if (start.toDateString() === end.toDateString()) {
+    return `${format(from)}–${end.toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })}`;
+  }
+  return `${format(from)} – ${format(to as string)}`;
+}
+
 function driverSchedule(order: DriverAvailableOrder) {
   const timingOption = String(order.timingOption || "").trim().toUpperCase();
   if (timingOption === "ASAP") return "Якнайшвидше";
   if (timingOption === "WITHIN_1_HOUR" || timingOption === "WITHIN_HOUR") return "До 1 години";
   if (order.freeDateUntil) return `Вільна дата до ${new Date(order.freeDateUntil).toLocaleDateString("uk-UA")}`;
-  if (order.loadFrom) return new Date(order.loadFrom).toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  if (order.loadFrom) return windowRange(order.loadFrom, order.loadTo, (value) => new Date(value).toLocaleString("uk-UA", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }));
   return "Час подачі не вказано";
 }
 

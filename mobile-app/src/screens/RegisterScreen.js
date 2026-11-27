@@ -15,6 +15,7 @@ import { colors } from '../components/Colors';
 import { apiFetch } from '../api';
 import { useToast } from '../components/Toast';
 import { formatUaPhoneInput, isCompleteUaPhone } from '../phoneMask';
+import { loadErrorMessage } from "../loadError";
 
 export default function RegisterScreen({ navigation }) {
   const toast = useToast();
@@ -55,7 +56,7 @@ export default function RegisterScreen({ navigation }) {
       toast.show('Реєстрація успішна');
       navigation.goBack();
     } catch (err) {
-      const msg = err.message || 'Помилка реєстрації';
+      const msg = loadErrorMessage(err, 'Помилка реєстрації');
       setError(msg);
       toast.show(msg);
 

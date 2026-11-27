@@ -46,12 +46,26 @@ function parseOrderHistory(history) {
   return [];
 }
 
-function sanitizeOrderForClient(orderJson, client) {
-  if (!orderJson || !client) return orderJson;
-  if (client.userRole === 'ADMIN' || hasOrderUserId(orderJson.customerId, client.userId)) {
+const DRIVER_CONTACT_VISIBLE_STATUSES = new Set(['ACCEPTED', 'IN_PROGRESS', 'DELIVERED', 'COMPLETED']);
+
+// Same rule as sanitizeOrderForUser in orderController: a driver sees customer
+// contacts only once assigned. Never mutate orderJson: it is shared by all clients.
+function withoutCustomerContacts(orderJson, client) {
+  if (!orderJson?.customer || typeof orderJson.customer !== 'object') return orderJson;
+  if (hasOrderUserId(orderJson.driverId, client.userId) && DRIVER_CONTACT_VISIBLE_STATUSES.has(orderJson.status)) {
     return orderJson;
   }
+  const { phone, email, ...publicCustomer } = orderJson.customer;
+  return { ...orderJson, customer: publicCustomer };
+}
 
+function sanitizeOrderForClient(rawOrderJson, client) {
+  if (!rawOrderJson || !client) return rawOrderJson;
+  if (client.userRole === 'ADMIN' || hasOrderUserId(rawOrderJson.customerId, client.userId)) {
+    return rawOrderJson;
+  }
+
+  const orderJson = withoutCustomerContacts(rawOrderJson, client);
   const history = parseOrderHistory(orderJson.history);
   if (!history.length) return orderJson;
 
