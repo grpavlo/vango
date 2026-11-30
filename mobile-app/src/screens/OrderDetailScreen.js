@@ -2271,9 +2271,15 @@ export default function OrderDetailScreen({ route, navigation }) {
         </View>
         {useNewFlow && role === 'CUSTOMER' && order.status === 'CREATED' && (
           <Text style={{ fontSize: 13, color: '#6B7280', marginTop: 4 }}>
-            {responses.filter((r) => !['DECLINED', 'EXPIRED', 'REJECTED'].includes(r.status)).length > 0
-              ? `${responses.filter((r) => !['DECLINED', 'EXPIRED', 'REJECTED'].includes(r.status)).length} водіїв зацікавлені`
-              : 'Очікуємо відгуки водіїв'}
+            {(() => {
+              const interested = responses.filter((r) => !['DECLINED', 'EXPIRED', 'REJECTED'].includes(r.status)).length;
+              if (interested === 0) return 'Очікуємо відгуки водіїв';
+              const lastTwo = interested % 100;
+              const last = interested % 10;
+              const one = last === 1 && lastTwo !== 11;
+              const few = last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14);
+              return `${interested} ${one ? 'водій зацікавлений' : few ? 'водії зацікавлені' : 'водіїв зацікавлені'}`;
+            })()}
           </Text>
         )}
       </View>

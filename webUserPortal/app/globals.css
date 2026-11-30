@@ -1093,3 +1093,15 @@ html.customer-dark .driver-onboarding-badge{background:#143824;color:#6ef0a6}
 html.customer-dark .driver-onboarding-card h3.driver-onboarding-closing{color:#6ef0a6}
 html.customer-dark .driver-onboarding-later:hover{background:#142d23}
 @media(max-width:520px){.driver-onboarding-backdrop{padding:10px}.driver-onboarding-card{max-height:calc(100dvh - 20px)}.driver-onboarding-body{padding:20px 18px 8px}.driver-onboarding-actions{padding:10px 18px 14px}.driver-onboarding-card h2{font-size:21px}}
+.system-modal-card.danger .system-modal-icon{background:#fdeaea;color:#d83d3d}
+.customer-primary.system-modal-danger{background:#d83d3d;box-shadow:0 8px 18px rgba(216,61,61,.18)}
+.customer-primary.system-modal-danger:hover:not(:disabled){background:#c23232}
+html.customer-dark .system-modal-card.danger .system-modal-icon{background:#3a1f20;color:#ff9d9d}
+html.customer-dark .customer-primary.system-modal-danger{background:#c83a3a}
+html.customer-dark .pac-container{background:#0f2019;border-color:#315545;box-shadow:0 18px 40px rgba(0,0,0,.46)}
+html.customer-dark .pac-item{border-top-color:#22392f;color:#b8cbc3}
+html.customer-dark .pac-item:hover,html.customer-dark .pac-item-selected,html.customer-dark .pac-item-selected:hover{background:#142d23}
+html.customer-dark .pac-item-query{color:#f5fff9}
+html.customer-dark .pac-matched{color:#6ef0a6}
+html.customer-dark .pac-icon{filter:invert(1) brightness(1.6)}
+@media(max-width:720px){.customer-mobile-nav .customer-nav span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}.customer-mobile-nav .customer-nav a,.customer-mobile-nav .customer-nav button{align-items:center;min-width:0;padding:0 4px}}

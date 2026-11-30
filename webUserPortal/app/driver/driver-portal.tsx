@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, ReactNode, useEffect, useState, type MouseEvent } from "react";
+import { ordersWord } from "../plural";
 import { NotificationBell, Notifications, Support, ThemeToggle } from "../customer/customer-portal";
 import { portalPath } from "../portal-path";
 import { VIcon } from "../customer/v-icon";
@@ -177,7 +178,23 @@ function driverMoney(value: unknown, agreedPrice?: boolean) {
   return `${number.toLocaleString("uk-UA")} грн`;
 }
 
+// Local orders are hourly: the driver proposes the rate, so the customer's
+// "agreed price" flag is meaningless there. Show the total only once accepted.
+function driverLocalFinalPrice(order: DriverAvailableOrder) {
+  const number = driverNumber(order.finalPrice);
+  return number != null && number > 0 ? number : null;
+}
+
+function driverPriceText(order: DriverAvailableOrder) {
+  if (isDriverLocalOrder(order)) {
+    const total = driverLocalFinalPrice(order);
+    return total != null ? driverMoney(total) : "Водій пропонує ціну";
+  }
+  return driverMoney(order.finalPrice ?? order.price, order.agreedPrice);
+}
+
 function driverShortPrice(order: DriverAvailableOrder) {
+  if (isDriverLocalOrder(order) && driverLocalFinalPrice(order) == null) return "грн/год";
   if (order.agreedPrice) return driverMoney(order.price, true);
   const number = driverNumber(order.finalPrice ?? order.price);
   if (number == null || number <= 0) return "Дог.";
@@ -390,7 +407,7 @@ export function DriverLayout({ view, title, children, toast = "", profile }: { v
 }
 
 function DriverSettings({ profile, onLogout }: { profile: DriverUserProfile | null; onLogout: () => void }) {
-  return <DriverLayout view="settings" title="Налаштування" profile={profile}><div className="customer-page-intro"><div><h2>Налаштування водія</h2></div></div><div className="settings-grid"><section className="customer-card profile-summary"><DriverAvatar profile={profile} className="large-avatar"/><div className="profile-name"><h3>{driverDisplayName(profile)}</h3><p><span>★</span> {Number(profile?.driverRating ?? 5).toFixed(1)} <b>✓ {profile?.driverCompletedOrders || 0}</b></p><small>{profile?.phone || profile?.email || "-"}</small></div><a className="profile-edit-link" href={portalPath("/driver/profile")}><VIcon name="edit"/><span><strong>Редагувати профіль водія</strong><small>Документи, автомобіль і контакти</small></span><VIcon name="chevron"/></a></section><div className="settings-side"><section className="customer-card role-card"><div className="role-icon"><VIcon name="car"/></div><div><strong>Водій</strong><p>Приймайте та виконуйте замовлення.</p></div></section><section className="customer-card account-mode"><h3>Режим облікового запису</h3><div className="mode-switch"><a href={portalPath("/customer/settings")}><VIcon name="user"/>Замовник</a><button className="active"><VIcon name="car"/>Водій</button></div></section><button className="logout-button" onClick={onLogout}><VIcon name="logout"/>Вийти</button><p className="version">VanGo webUserPortal</p></div></div></DriverLayout>;
+  return <DriverLayout view="settings" title="Налаштування" profile={profile}><div className="customer-page-intro"><div><h2>Налаштування водія</h2></div></div><div className="settings-grid"><section className="customer-card profile-summary"><DriverAvatar profile={profile} className="large-avatar"/><div className="profile-name"><h3>{driverDisplayName(profile)}</h3><p><span>★</span> {Number(profile?.driverRating ?? 5).toFixed(1)} <b>✓ {profile?.driverCompletedOrders || 0}</b></p><small>{profile?.phone || profile?.email || "-"}</small></div><a className="profile-edit-link" href={portalPath("/driver/profile")}><VIcon name="edit"/><span><strong>Редагувати профіль водія</strong><small>Документи, автомобіль і контакти</small></span><VIcon name="chevron"/></a></section><div className="settings-side"><section className="customer-card role-card"><div className="role-icon"><VIcon name="car"/></div><div><strong>Водій</strong><p>Приймайте та виконуйте замовлення.</p></div></section><section className="customer-card account-mode"><h3>Режим облікового запису</h3><div className="mode-switch"><a href={portalPath("/customer/settings")}><VIcon name="user"/>Замовник</a><button className="active"><VIcon name="car"/>Водій</button></div></section><button className="logout-button" onClick={onLogout}><VIcon name="logout"/>Вийти</button><p className="version">© {new Date().getFullYear()} VanGo (v{__APP_VERSION__}). Усі права захищені.</p></div></div></DriverLayout>;
 }
 
 function UploadPair({ label }: { label: string }) {
@@ -422,7 +439,7 @@ function DriverAvailableOrderCard({ order }: { order: DriverAvailableOrder }) {
         <small>Замовлення № {order.orderNumber || order.id}</small>
         <h3>{driverRoute(order)}</h3>
         <p>{driverSchedule(order)}</p>
-        <strong>{driverMoney(order.finalPrice ?? order.price, order.agreedPrice)}</strong>
+        <strong>{driverPriceText(order)}</strong>
         <span>{driverOrderMeta(order)}</span>
       </div>
       <div className="customer-rating">
@@ -634,7 +651,7 @@ function DriverMap({ mode, profile }: { mode: "map" | "filter" | "saved"; profil
     return [{
       id: order.id,
       title: `Замовлення № ${order.orderNumber || order.id} · ${driverRoute(order)}`,
-      price: driverMoney(order.finalPrice ?? order.price, order.agreedPrice),
+      price: driverPriceText(order),
       markerLabel: driverShortPrice(order),
       markerColor: local ? "#16a34a" : "#EA580C",
       href: portalPath(`/driver/orders/${order.id}`),
@@ -648,7 +665,7 @@ function DriverMap({ mode, profile }: { mode: "map" | "filter" | "saved"; profil
     <div className="driver-map-layout">
       <GoogleOrdersMap orders={mapOrders} className="driver-map-canvas"/>
       {mode === "filter" ? <FilterPanel key={search} search={search}/> : mode === "saved" ? <SavedSearches/> : <aside className="map-results">
-        <div className="map-results-head"><strong>Знайдено {orders.length} замовлень</strong><span>{mapOrders.length} на мапі</span></div>
+        <div className="map-results-head"><strong>Знайдено {orders.length} {ordersWord(orders.length)}</strong><span>{mapOrders.length} на мапі</span></div>
         <div className="driver-map-legend"><span><i className="local"/>Місцеві</span><span><i className="long"/>Далекі</span><span><i className="me"/>Моє місце</span></div>
         {loading && <div className="customer-card customer-live-state">Завантаження замовлень...</div>}
         {error && <div className="customer-card customer-live-state error">{error}</div>}
@@ -699,7 +716,7 @@ function DriverOrders({ profile }: { profile: DriverUserProfile | null }) {
   const history = orders.filter((order) => driverOrderTab(order) === "history");
   const cards = tab === "history" ? history : tab === "confirm" ? confirm : work;
 
-  return <DriverLayout view="orders" title="Мої замовлення" profile={profile}><div className="customer-page-intro"><div><h2>Мої замовлення</h2></div></div><div className="driver-order-tabs"><button className={tab === "work" ? "active" : ""} onClick={() => setTab("work")}>В роботі <span>{work.length}</span></button><button className={tab === "confirm" ? "active" : ""} onClick={() => setTab("confirm")}>На підтвердженні <span>{confirm.length}</span></button><button className={tab === "history" ? "active" : ""} onClick={() => setTab("history")}>Історія <span>{history.length}</span></button></div>{loading && <div className="customer-card customer-live-state">Завантаження ваших замовлень...</div>}{error && <div className="customer-card customer-live-state error">{error}</div>}{!loading && !error && cards.length === 0 && <div className="customer-card customer-empty compact"><h3>У цьому розділі поки порожньо</h3><p>Тут з’являться замовлення, де ви водій або вже надіслали пропозицію.</p></div>}{!loading && !error && cards.length > 0 && <div className="driver-job-grid">{cards.map((order) => <article className="customer-card driver-job-card" key={order.id}><div className="driver-job-head"><span>№ {order.orderNumber || order.id}</span><strong>{driverStatusLabel(order)}</strong></div><h3>{driverRoute(order)}</h3><p><b>Місце завантаження:</b> {compactDriverOrderAddress(order, "pickup")}</p><p><b>Адреса розвантаження:</b> {compactDriverOrderAddress(order, "dropoff")}</p><div className="route-buttons"><a href={driverMapPointUrl(order, "pickup")} target="_blank" rel="noreferrer"><VIcon name="pin" size={18}/>Відкрити завантаження</a><a href={driverMapPointUrl(order, "dropoff")} target="_blank" rel="noreferrer"><VIcon name="pin" size={18}/>Відкрити розвантаження</a></div><dl><div><dt>Дата завантаження</dt><dd>{driverSchedule(order)}</dd></div><div><dt>Ціна</dt><dd>{driverMoney(order.finalPrice ?? order.price, order.agreedPrice)}</dd></div></dl><a className="driver-order-open" href={portalPath(`/driver/orders/${order.id}`)}>Відкрити замовлення <VIcon name="chevron" size={18}/></a></article>)}</div>}</DriverLayout>;
+  return <DriverLayout view="orders" title="Мої замовлення" profile={profile}><div className="customer-page-intro"><div><h2>Мої замовлення</h2></div></div><div className="driver-order-tabs"><button className={tab === "work" ? "active" : ""} onClick={() => setTab("work")}>В роботі <span>{work.length}</span></button><button className={tab === "confirm" ? "active" : ""} onClick={() => setTab("confirm")}>На підтвердженні <span>{confirm.length}</span></button><button className={tab === "history" ? "active" : ""} onClick={() => setTab("history")}>Історія <span>{history.length}</span></button></div>{loading && <div className="customer-card customer-live-state">Завантаження ваших замовлень...</div>}{error && <div className="customer-card customer-live-state error">{error}</div>}{!loading && !error && cards.length === 0 && <div className="customer-card customer-empty compact"><h3>У цьому розділі поки порожньо</h3><p>Тут з’являться замовлення, де ви водій або вже надіслали пропозицію.</p></div>}{!loading && !error && cards.length > 0 && <div className="driver-job-grid">{cards.map((order) => <article className="customer-card driver-job-card" key={order.id}><div className="driver-job-head"><span>№ {order.orderNumber || order.id}</span><strong>{driverStatusLabel(order)}</strong></div><h3>{driverRoute(order)}</h3><p><b>Місце завантаження:</b> {compactDriverOrderAddress(order, "pickup")}</p><p><b>Адреса розвантаження:</b> {compactDriverOrderAddress(order, "dropoff")}</p><div className="route-buttons"><a href={driverMapPointUrl(order, "pickup")} target="_blank" rel="noreferrer"><VIcon name="pin" size={18}/>Відкрити завантаження</a><a href={driverMapPointUrl(order, "dropoff")} target="_blank" rel="noreferrer"><VIcon name="pin" size={18}/>Відкрити розвантаження</a></div><dl><div><dt>Дата завантаження</dt><dd>{driverSchedule(order)}</dd></div><div><dt>Ціна</dt><dd>{driverPriceText(order)}</dd></div></dl><a className="driver-order-open" href={portalPath(`/driver/orders/${order.id}`)}>Відкрити замовлення <VIcon name="chevron" size={18}/></a></article>)}</div>}</DriverLayout>;
 }
 
 export default function DriverPortal({ view }: { view: DriverView }) {

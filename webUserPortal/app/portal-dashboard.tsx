@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, FormEvent, useEffect, useMemo, useState } from "react";
+import { driversWord, ordersWord } from "./plural";
 import { ThemeToggle } from "./customer/customer-portal";
 import { portalPath } from "./portal-path";
 import { VIcon } from "./customer/v-icon";
@@ -598,7 +599,7 @@ function PortalRoleChoice({ profile, myOrdersCount, completedCount, rating }: { 
           <div>
             <small>Кабінет замовника</small>
             <strong>Створювати та керувати замовленнями</strong>
-            <p>{number(myOrdersCount)} замовлень у цьому акаунті</p>
+            <p>{number(myOrdersCount)} {ordersWord(myOrdersCount)} у цьому акаунті</p>
           </div>
           <em><VIcon name="chevron" /></em>
         </a>
@@ -1176,7 +1177,7 @@ function AdminSection({
         <>
       <div className="portal-stats">
         <StatCard icon="list" label="Замовлення" value={number(orders.length)} note={`${activeOrders} активних`} tone="blue" />
-        <StatCard icon="user" label="Користувачі" value={number(users.length)} note={`${drivers} водіїв`} tone="green" />
+        <StatCard icon="user" label="Користувачі" value={number(users.length)} note={`${drivers} ${driversWord(drivers)}`} tone="green" />
         <StatCard icon="case" label="Групи" value={number(groups.length)} note={`${blocked} заблоковано`} tone="orange" />
         <StatCard icon="money" label="GMV 30 днів" value={money(analytics?.gmv?.period?.value)} note={`MAU ${number(analytics?.activeUsers?.mau)}`} tone="dark" />
       </div>
@@ -1453,7 +1454,7 @@ function AdminSection({
                 <h3>Аналітика за замовленнями</h3>
                 <p>Фактична відстань і тривалість кожного етапу</p>
               </div>
-              <strong>{number(selectedOrderRows.length)} замовлень</strong>
+              <strong>{number(selectedOrderRows.length)} {ordersWord(selectedOrderRows.length)}</strong>
             </header>
             {activeOrderDriver && (
               <div className="portal-order-filter-strip">

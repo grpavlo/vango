@@ -32,7 +32,10 @@ function parseFullName(fullName) {
   if (!fullName || typeof fullName !== "string") {
     return { firstName: "", lastName: "", patronymic: "" };
   }
-  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  const trimmed = fullName.trim();
+  // Legacy records may hold the login phone or email in `name`.
+  const looksLikeContact = /^\+?[\d\s()-]{7,}$/.test(trimmed) || trimmed.includes("@");
+  const parts = looksLikeContact ? [] : trimmed.split(/\s+/).filter(Boolean);
   if (parts.length === 0) return { firstName: "", lastName: "", patronymic: "" };
   if (parts.length === 1) return { firstName: parts[0], lastName: "", patronymic: "" };
   return {

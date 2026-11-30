@@ -122,8 +122,9 @@ export function GooglePlacePicker({
     const position = { lat: nextPoint.lat, lng: nextPoint.lon };
     markerRef.current?.setPosition(position);
     markerRef.current?.setVisible(true);
-    googleMapRef.current?.panTo(position);
-    googleMapRef.current?.setZoom(16);
+    // One camera jump: panTo + setZoom loads tiles for the pan at the old zoom
+    // first, which leaves the map grey for seconds on slow connections.
+    googleMapRef.current?.moveCamera({ center: position, zoom: 16 });
   }
 
   function applyLatLng(latLng: any) {

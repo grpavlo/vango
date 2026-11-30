@@ -1,6 +1,7 @@
 "use client";
 
 import { ChangeEvent, FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { ordersWord } from "../plural";
 import { GooglePlacePicker, type GooglePoint } from "../google-maps";
 import { portalPath } from "../portal-path";
 import { FactVisual } from "./fact-visual";
@@ -254,11 +255,13 @@ function CustomerSystemConfirm({
   confirmLabel = "Підтвердити",
   cancelLabel = "Скасувати",
   loading,
+  danger,
   onConfirm,
   onCancel,
 }: {
   title: string;
   message: string;
+  danger?: boolean;
   confirmLabel?: string;
   cancelLabel?: string;
   loading?: boolean;
@@ -266,15 +269,15 @@ function CustomerSystemConfirm({
   onCancel: () => void;
 }) {
   return <div className="system-modal-backdrop" role="presentation" onClick={() => !loading && onCancel()}>
-    <section className="system-modal-card" role="dialog" aria-modal="true" aria-labelledby="customer-confirm-title" onClick={(event) => event.stopPropagation()}>
-      <span className="system-modal-icon"><VIcon name="check" size={24}/></span>
+    <section className={`system-modal-card${danger ? " danger" : ""}`} role="dialog" aria-modal="true" aria-labelledby="customer-confirm-title" onClick={(event) => event.stopPropagation()}>
+      <span className="system-modal-icon"><VIcon name={danger ? "alert" : "check"} size={24}/></span>
       <div>
         <h3 id="customer-confirm-title">{title}</h3>
         <p>{message}</p>
       </div>
       <div className="system-modal-actions">
         <button type="button" className="system-modal-secondary" onClick={onCancel} disabled={loading}>{cancelLabel}</button>
-        <button type="button" className="customer-primary" onClick={onConfirm} disabled={loading}>{loading ? "Підтверджуємо..." : confirmLabel}</button>
+        <button type="button" className={danger ? "customer-primary system-modal-danger" : "customer-primary"} onClick={onConfirm} disabled={loading}>{loading ? (danger ? "Видаляємо..." : "Підтверджуємо...") : confirmLabel}</button>
       </div>
     </section>
   </div>;
@@ -510,7 +513,7 @@ function CustomerKanbanCard({ order }: { order: CustomerOrder }) {
 
 function CustomerOrdersKanban({ tab, orders }: { tab: string; orders: CustomerOrder[] }) {
   const columns = orderColumnsForTab(tab, orders);
-  return <div className="customer-kanban-board">{columns.map((column) => <section className={`customer-kanban-column ${column.tone}`} key={column.key}><div className="kanban-column-head"><span><VIcon name={column.icon} size={21}/></span><div><h3>{column.title}</h3><p>{column.orders.length} замовлення</p></div><b>{column.orders.length}</b></div><div className="kanban-column-list">{column.orders.length ? column.orders.map((order) => <CustomerKanbanCard order={order} key={order.id}/>) : <p className="kanban-empty">Немає замовлень</p>}</div></section>)}</div>;
+  return <div className="customer-kanban-board">{columns.map((column) => <section className={`customer-kanban-column ${column.tone}`} key={column.key}><div className="kanban-column-head"><span><VIcon name={column.icon} size={21}/></span><div><h3>{column.title}</h3><p>{column.orders.length} {ordersWord(column.orders.length)}</p></div><b>{column.orders.length}</b></div><div className="kanban-column-list">{column.orders.length ? column.orders.map((order) => <CustomerKanbanCard order={order} key={order.id}/>) : <p className="kanban-empty">Немає замовлень</p>}</div></section>)}</div>;
 }
 
 type CustomerTheme = "light" | "dark";
@@ -578,7 +581,7 @@ function LiveOrdersView({ orders }: { orders: CustomerOrder[] }) {
     "Історія": orders.filter((order) => orderTab(order.status) === "Історія").length,
   };
 
-  return <>{deletedNotice && <div className="customer-card customer-live-state" role="status">Замовлення видалено</div>}<div className="customer-page-intro"><div><h2>Мої замовлення</h2></div><a className="customer-primary" href={portalPath("/customer/create")}><VIcon name="plus" size={19}/>Створити замовлення</a></div><section className="customer-card orders-empty-card"><div className="customer-tabs">{Object.entries(counts).map(([name, count]) => <button key={name} className={tab === name ? "active" : ""} onClick={() => setTab(name)}>{name}<span>{count}</span></button>)}</div>{showViewSwitch && <div className="orders-panel-head"><div><h3>Активні перевезення</h3><p>{visibleOrders.length} замовлень у вибраній вкладці</p></div><OrderViewSwitch value={viewMode} onChange={setViewMode}/></div>}{visibleOrders.length ? activeViewMode === "list" ? <div className="customer-orders-list">{visibleOrders.map((order) => <CustomerOrderRow order={order} key={order.id}/>)}</div> : <CustomerOrdersKanban tab={tab} orders={visibleOrders}/> : <div className="customer-empty compact"><span className="empty-illustration"><VIcon name="case" size={32}/></span><h3>Тут поки немає замовлень</h3><p>У цьому розділі немає записів для вашого акаунта.</p></div>}</section></>;
+  return <>{deletedNotice && <div className="customer-card customer-live-state" role="status">Замовлення видалено</div>}<div className="customer-page-intro"><div><h2>Мої замовлення</h2></div><a className="customer-primary" href={portalPath("/customer/create")}><VIcon name="plus" size={19}/>Створити замовлення</a></div><section className="customer-card orders-empty-card"><div className="customer-tabs">{Object.entries(counts).map(([name, count]) => <button key={name} className={tab === name ? "active" : ""} onClick={() => setTab(name)}>{name}<span>{count}</span></button>)}</div>{showViewSwitch && <div className="orders-panel-head"><div><h3>Активні перевезення</h3><p>{visibleOrders.length} {ordersWord(visibleOrders.length)} у вибраній вкладці</p></div><OrderViewSwitch value={viewMode} onChange={setViewMode}/></div>}{visibleOrders.length ? activeViewMode === "list" ? <div className="customer-orders-list">{visibleOrders.map((order) => <CustomerOrderRow order={order} key={order.id}/>)}</div> : <CustomerOrdersKanban tab={tab} orders={visibleOrders}/> : <div className="customer-empty compact"><span className="empty-illustration"><VIcon name="case" size={32}/></span><h3>Тут поки немає замовлень</h3><p>У цьому розділі немає записів для вашого акаунта.</p></div>}</section></>;
 }
 
 function LiveReportsView({ orders }: { orders: CustomerOrder[] }) {
@@ -989,9 +992,13 @@ function OrderEditForm({ order, onSaved, onCancel }: { order: CustomerOrder; onS
 
   useEffect(() => {
     if (!pickupPoint || !dropoffPoint) return;
-    const km = fallbackDistanceKm(pickupPoint, dropoffPoint);
-    setDistanceValue(formatRouteDistance(km));
-  }, [pickupPoint, dropoffPoint]);
+    // Keep the saved road distance while the route is unchanged: the pickers
+    // report their initial point on mount, which must not replace it.
+    const samePoint = (point: GooglePoint, lat?: number | null, lon?: number | null) =>
+      typeof lat === "number" && typeof lon === "number" && Math.abs(point.lat - lat) < 1e-6 && Math.abs(point.lon - lon) < 1e-6;
+    if (order.distance && samePoint(pickupPoint, order.pickupLat, order.pickupLon) && samePoint(dropoffPoint, order.dropoffLat, order.dropoffLon)) return;
+    return requestRoadDistanceKm(pickupPoint, dropoffPoint, (km) => setDistanceValue(formatRouteDistance(km)));
+  }, [pickupPoint, dropoffPoint, order.distance, order.pickupLat, order.pickupLon, order.dropoffLat, order.dropoffLon]);
 
   function normalizedNumber(value: FormDataEntryValue | null) {
     return String(value || "").trim().replace(/\s+/g, "").replace(",", ".");
@@ -1072,7 +1079,7 @@ function OrderEditForm({ order, onSaved, onCancel }: { order: CustomerOrder; onS
     }
   }
 
-  return <form className="customer-card order-edit-form" onSubmit={submit}>
+  return <form className="customer-card order-edit-form" onSubmit={submit} onChange={() => error && setError("")}>
     <div className="order-edit-head">
       <div>
         <span className="order-edit-kicker">Редагування</span>
@@ -1273,7 +1280,7 @@ function LiveOrderDetailView({ order, responses, notification, onOrderUpdated, o
       </div>
     </div>
 
-    {deleteOpen && <CustomerSystemConfirm title="Видалити замовлення?" message="Замовлення буде видалено. Цю дію неможливо скасувати." confirmLabel="Видалити" loading={deleting} onConfirm={removeOrder} onCancel={() => setDeleteOpen(false)}/>}
+    {deleteOpen && <CustomerSystemConfirm title="Видалити замовлення?" message="Замовлення буде видалено. Цю дію неможливо скасувати." confirmLabel="Видалити" danger loading={deleting} onConfirm={removeOrder} onCancel={() => setDeleteOpen(false)}/>}
 
     {cancelDriverOpen && <CustomerSystemConfirm title="Відмова водія" message="Скасувати підтвердження цього водія і знову відправити замовлення в активний пошук?" confirmLabel="Так, скасувати" cancelLabel="Ні" loading={cancellingDriver} onConfirm={cancelSelectedDriver} onCancel={() => setCancelDriverOpen(false)}/>}
 
@@ -1414,7 +1421,7 @@ function LiveSettingsView({ profile, onLogout }: { profile: UserProfile | null; 
           )}
           {adminSwitchMessage && <p className="settings-message">{adminSwitchMessage}</p>}
           <button className="logout-button" onClick={onLogout}><VIcon name="logout"/>Вийти</button>
-          <p className="version">VanGo webUserPortal</p>
+          <p className="version">© {new Date().getFullYear()} VanGo (v{__APP_VERSION__}). Усі права захищені.</p>
         </div>
       </div>
     </>
@@ -1422,7 +1429,11 @@ function LiveSettingsView({ profile, onLogout }: { profile: UserProfile | null; 
 }
 
 function splitName(profile: UserProfile | null) {
-  const parts = customerDisplayName(profile).split(/\s+/).filter(Boolean);
+  // Split only a real stored name: the display name falls back to the phone,
+  // email or "Користувач VanGo", which must never prefill the name fields.
+  const rawName = String(profile?.name || "").trim();
+  const looksLikeContact = /^\+?[\d\s()-]{7,}$/.test(rawName) || rawName.includes("@");
+  const parts = looksLikeContact ? [] : rawName.split(/\s+/).filter(Boolean);
   return {
     lastName: profile?.lastName || parts[0] || "",
     firstName: profile?.firstName || parts[1] || "",
@@ -1564,6 +1575,28 @@ function fallbackDistanceKm(from: GooglePoint, to: GooglePoint) {
   return earthRadiusKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+// Driving distance via Google Directions; falls back to the straight line.
+// Returns a cancel function for useEffect cleanup.
+function requestRoadDistanceKm(from: GooglePoint, to: GooglePoint, onDone: (km: number, byRoad: boolean) => void) {
+  const fallbackKm = fallbackDistanceKm(from, to);
+  if (!window.google?.maps?.DirectionsService) {
+    onDone(fallbackKm, false);
+    return () => {};
+  }
+  let active = true;
+  new window.google.maps.DirectionsService().route({
+    origin: { lat: from.lat, lng: from.lon },
+    destination: { lat: to.lat, lng: to.lon },
+    travelMode: window.google.maps.TravelMode.DRIVING,
+  }, (result: any, status: string) => {
+    if (!active) return;
+    const meters = result?.routes?.[0]?.legs?.reduce((sum: number, leg: any) => sum + (leg.distance?.value || 0), 0) || 0;
+    if (status === "OK" && meters > 0) onDone(meters / 1000, true);
+    else onDone(fallbackKm, false);
+  });
+  return () => { active = false; };
+}
+
 // Mirrors normalizeCity/isIntraCityRoute in src/controllers/orderController.js:
 // the server creates a same-city order as LOCAL unless the route is over 70 km.
 function normalizedCity(value?: string | null) {
@@ -1587,35 +1620,10 @@ function AddressFields({ longDistance = false }: { longDistance?: boolean }) {
       return;
     }
 
-    const fallbackKm = fallbackDistanceKm(pickup, dropoff);
-    const fallback = { text: `≈ ${formatRouteDistance(fallbackKm)} км по прямій`, km: Number(fallbackKm.toFixed(2)), pending: false };
-
-    if (!window.google?.maps?.DirectionsService) {
-      setDistance(fallback);
-      return;
-    }
-
-    let active = true;
     setDistance({ text: "Рахуємо відстань маршруту...", km: "", pending: true });
-    const directions = new window.google.maps.DirectionsService();
-    directions.route({
-      origin: { lat: pickup.lat, lng: pickup.lon },
-      destination: { lat: dropoff.lat, lng: dropoff.lon },
-      travelMode: window.google.maps.TravelMode.DRIVING,
-    }, (result: any, status: string) => {
-      if (!active) return;
-      const meters = result?.routes?.[0]?.legs?.reduce((sum: number, leg: any) => sum + (leg.distance?.value || 0), 0) || 0;
-      if (status === "OK" && meters > 0) {
-        const km = meters / 1000;
-        setDistance({ text: `≈ ${formatRouteDistance(km)} км дорогою`, km: Number(km.toFixed(2)), pending: false });
-      } else {
-        setDistance(fallback);
-      }
+    return requestRoadDistanceKm(pickup, dropoff, (km, byRoad) => {
+      setDistance({ text: `≈ ${formatRouteDistance(km)} км ${byRoad ? "дорогою" : "по прямій"}`, km: Number(km.toFixed(2)), pending: false });
     });
-
-    return () => {
-      active = false;
-    };
   }, [pickup, dropoff]);
 
   return <>
@@ -1627,6 +1635,7 @@ function AddressFields({ longDistance = false }: { longDistance?: boolean }) {
       <VIcon name="route" size={18}/>
       <span>{distance.text || "Відстань з’явиться після вибору двох точок"}</span>
     </div>
+    {longDistance && !distance.pending && typeof distance.km === "number" && distance.km > 70 && normalizedCity(pickup?.city) !== "" && normalizedCity(pickup?.city) === normalizedCity(dropoff?.city) && <p className="orange-notice">Маршрут понад 70 км, тому замовлення буде оформлене як далеке.</p>}
     {longDistance && !distance.pending && isSameCityLongDistance(pickup, dropoff, distance.km) && <p className="orange-notice">Обидві адреси у місті {pickup?.city}, тому замовлення буде оформлене як місцеве. Далеке перевезення — для маршрутів між різними населеними пунктами або понад 70 км.</p>}
     <input type="hidden" name="distanceKm" value={distance.km}/>
   </>;
@@ -1801,8 +1810,8 @@ function CreateForm({ longDistance }: { longDistance: boolean }) {
     }
   }
 
-  return <form className="create-order-form" onSubmit={submit}>
-    <section className="customer-card form-section route-form"><div className="order-type-line"><div><small>Тип замовлення</small><strong>{longDistance ? "Далеке перевезення" : "Місцеве перевезення"}</strong></div><a href={portalPath("/customer/create")}>Змінити</a></div>{longDistance && <p className="orange-notice">Маршрут понад 70 км, тому замовлення буде оформлене як далеке.</p>}<AddressFields longDistance={longDistance}/></section>
+  return <form className="create-order-form" onSubmit={submit} onChange={() => submitError && setSubmitError("")}>
+    <section className="customer-card form-section route-form"><div className="order-type-line"><div><small>Тип замовлення</small><strong>{longDistance ? "Далеке перевезення" : "Місцеве перевезення"}</strong></div><a href={portalPath("/customer/create")}>Змінити</a></div><AddressFields longDistance={longDistance}/></section>
     <div className="create-form-columns"><div>
       <section className="customer-card form-section"><div className="section-heading"><span><VIcon name="clock"/></span><div><h3>{longDistance ? "Дата та час" : "Коли потрібне авто"}</h3><p>{longDistance ? "Вікно завантаження і розвантаження" : "Оберіть швидкість подачі автомобіля"}</p></div></div>{!longDistance && <div className="choice-pills" role="group" aria-label="Час подачі автомобіля"><button type="button" className={arrival === "now" ? "active" : ""} aria-pressed={arrival === "now"} onClick={() => setArrival("now")}>Якнайшвидше</button><button type="button" className={arrival === "hour" ? "active" : ""} aria-pressed={arrival === "hour"} onClick={() => setArrival("hour")}>До 1 год</button><button type="button" className={arrival === "planned" ? "active" : ""} aria-pressed={arrival === "planned"} onClick={() => setArrival("planned")}>Запланувати</button></div>}
         {planned && <div className="create-schedule-fields">
