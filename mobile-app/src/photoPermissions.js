@@ -1,6 +1,6 @@
-import { Alert, Linking } from 'react-native';
+import { Linking } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { confirmDialog } from './components/ConfirmDialog';
+import { confirmDialog, infoDialog } from './components/ConfirmDialog';
 
 export async function ensurePhotoPermission(source) {
   const isCamera = source === 'camera';
@@ -25,7 +25,7 @@ export async function ensurePhotoPermission(source) {
     try {
       await Linking.openSettings();
     } catch {
-      Alert.alert('Не вдалося відкрити налаштування', 'Відкрийте налаштування пристрою та знайдіть VanGo, щоб змінити доступ.');
+      infoDialog({ title: 'Не вдалося відкрити налаштування', message: 'Відкрийте налаштування пристрою та знайдіть VanGo, щоб змінити доступ.', tone: 'error' });
     }
   }
   return false;

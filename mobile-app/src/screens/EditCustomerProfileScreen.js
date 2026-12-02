@@ -3,7 +3,6 @@ import {
   View,
   StyleSheet,
   TouchableOpacity,
-  Alert,
   ScrollView,
   TouchableWithoutFeedback,
   Keyboard,
@@ -17,6 +16,7 @@ import AppInput from "../components/AppInput";
 import AppButton from "../components/AppButton";
 import PhotoPicker from "../components/PhotoPicker";
 import { colors } from "../components/Colors";
+import { errorDialog } from "../errorDialog";
 import { apiFetch, HOST_URL } from "../api";
 import { useAuth } from "../AuthContext";
 import { useToast } from "../components/Toast";
@@ -168,7 +168,7 @@ export default function EditCustomerProfileScreen({ navigation, route }) {
       toast.show("Профіль збережено");
       navigation.goBack();
     } catch (err) {
-      Alert.alert("Помилка", err?.message || "Не вдалося зберегти профіль");
+      errorDialog("Не вдалося зберегти профіль", err);
     }
   }
 

@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
-import { View, TouchableOpacity, StyleSheet, Platform } from 'react-native';
-import DateTimePicker from '@react-native-community/datetimepicker';
+import { View, TouchableOpacity, StyleSheet } from 'react-native';
+import DateTimeSheet from './DateTimeSheet';
 import { Ionicons } from '@expo/vector-icons';
 import AppInput from './AppInput';
 import AppText from './AppText';
-import { colors } from './Colors';
 
 function formatDate(d) {
   if (!d) return '';
@@ -18,16 +17,14 @@ export default function DateRangeInput({ valueFrom, valueTo, onChange, placehold
   const from = valueFrom || new Date();
   const to = valueTo || new Date();
 
-  function handleFromChange(_event, selected) {
-    if (Platform.OS === 'android') setActivePicker(null);
-    if (!selected) return;
+  function handleFromChange(selected) {
+    setActivePicker(null);
     const nextFrom = new Date(selected);
     onChange(nextFrom, to > nextFrom ? to : nextFrom);
   }
 
-  function handleToChange(_event, selected) {
-    if (Platform.OS === 'android') setActivePicker(null);
-    if (!selected) return;
+  function handleToChange(selected) {
+    setActivePicker(null);
     const nextTo = new Date(selected);
     onChange(nextTo >= from ? from : nextTo, nextTo);
   }
@@ -80,26 +77,24 @@ export default function DateRangeInput({ valueFrom, valueTo, onChange, placehold
         </View>
       </View>
 
-      {activePicker === 'from' && (
-        <DateTimePicker
-          accentColor={colors.green}
-          value={from}
-          mode="date"
-          display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-          maximumDate={to}
-          onChange={handleFromChange}
-        />
-      )}
-      {activePicker === 'to' && (
-        <DateTimePicker
-          accentColor={colors.green}
-          value={to}
-          mode="date"
-          display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-          minimumDate={from}
-          onChange={handleToChange}
-        />
-      )}
+      <DateTimeSheet
+        visible={activePicker === 'from'}
+        mode="date"
+        title="Дата з"
+        value={from}
+        maxDate={to}
+        onCancel={() => setActivePicker(null)}
+        onConfirm={handleFromChange}
+      />
+      <DateTimeSheet
+        visible={activePicker === 'to'}
+        mode="date"
+        title="Дата по"
+        value={to}
+        minDate={from}
+        onCancel={() => setActivePicker(null)}
+        onConfirm={handleToChange}
+      />
     </View>
   );
 }

@@ -43,9 +43,15 @@ test('changed mobile files parse', () => {
 test('auth screens translate network failures instead of showing raw "Network request failed"', () => {
   for (const f of ['PhoneAuthScreen.js', 'LoginScreen.js', 'RegisterScreen.js', 'RoleScreen.js']) {
     const src = read(`../../mobile-app/src/screens/${f}`);
-    assert.match(src, /import \{ loadErrorMessage \} from "\.\.\/loadError";/, f);
+    // Either translates errors itself or through errorDialog (which uses loadErrorMessage).
+    assert.match(src, /import \{ loadErrorMessage \} from "\.\.\/loadError";|import \{ errorDialog \} from '\.\.\/errorDialog';/, f);
     assert.doesNotMatch(src, /err(or)?\.message \|\|/, f);
     const sf = ts.createSourceFile(f, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.JSX);
     assert.deepEqual(sf.parseDiagnostics.map(d => d.messageText), [], f);
   }
+});
+
+test('errorDialog translates errors through loadErrorMessage', () => {
+  const src = read('../../mobile-app/src/errorDialog.js');
+  assert.match(src, /message: loadErrorMessage\(err, fallback\)/);
 });

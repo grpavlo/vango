@@ -4,7 +4,6 @@ import {
   View,
   StyleSheet,
   TouchableOpacity,
-  Alert,
   SafeAreaView,
   BackHandler,
 } from "react-native";
@@ -17,6 +16,7 @@ import AppButton from "../components/AppButton";
 import PhotoPicker from "../components/PhotoPicker";
 import CheckBox from "../components/CheckBox";
 import { colors } from "../components/Colors";
+import { errorDialog } from "../errorDialog";
 import { apiFetch, HOST_URL } from "../api";
 import { useAuth } from "../AuthContext";
 import { useToast } from "../components/Toast";
@@ -323,7 +323,7 @@ export default function EditProfile({ navigation, route }) {
       navigation.goBack();
     } catch (err) {
       console.log(err);
-      Alert.alert("Помилка", err?.message || "Не вдалося зберегти анкету");
+      errorDialog("Не вдалося зберегти анкету", err);
     } finally {
       setSaving(false);
     }

@@ -1,4 +1,5 @@
-import { ActionSheetIOS, Alert, Linking, NativeModules, Platform } from 'react-native';
+import { Linking, NativeModules, Platform } from 'react-native';
+import { chooseDialog } from './components/ConfirmDialog';
 
 const { MapChooser } = NativeModules;
 
@@ -77,33 +78,24 @@ async function openAndroidMapChooser(url) {
   await openMapUrl(url);
 }
 
-function showMapChooser(options) {
-  if (Platform.OS === 'ios') {
-    const actionTitles = options.map((option) => option.title);
-    ActionSheetIOS.showActionSheetWithOptions(
-      {
-        title: 'Відкрити карту',
-        message: 'Оберіть застосунок для навігації',
-        options: [...actionTitles, 'Скасувати'],
-        cancelButtonIndex: actionTitles.length,
-      },
-      (buttonIndex) => {
-        const selected = options[buttonIndex];
-        if (selected) openMapUrl(selected.url);
-      }
-    );
-    return;
-  }
+const MAP_ICONS = {
+  'Apple Maps': 'map-outline',
+  'Google Maps': 'logo-google',
+  Waze: 'car-outline',
+};
 
-  Alert.alert(
-    'Відкрити карту',
-    'Оберіть застосунок для навігації',
-    options.map((option) => ({
-      text: option.title,
-      onPress: () => openMapUrl(option.url),
+// Bottom sheet in the app's style instead of the system action sheet.
+async function showMapChooser(options) {
+  const url = await chooseDialog({
+    title: 'Відкрити маршрут',
+    message: 'Оберіть застосунок для навігації',
+    options: options.map((option) => ({
+      label: option.title,
+      value: option.url,
+      icon: MAP_ICONS[option.title] || 'globe-outline',
     })),
-    { cancelable: true }
-  );
+  });
+  if (url) openMapUrl(url);
 }
 
 export async function openLocationInMaps({

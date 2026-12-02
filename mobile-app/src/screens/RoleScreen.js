@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { View, StyleSheet, Alert, Pressable, Text, ScrollView } from 'react-native';
+import { View, StyleSheet, Pressable, Text, ScrollView } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useAuth } from '../AuthContext';
 import AppButton from '../components/AppButton';
 import { colors } from '../components/Colors';
-import { loadErrorMessage } from "../loadError";
+import { errorDialog } from '../errorDialog';
 
 const ROLE_OPTIONS = [
   {
@@ -34,7 +34,7 @@ export default function RoleScreen({ navigation }) {
     try {
       await selectRole(selected, true);
     } catch (error) {
-      Alert.alert('Не вдалося змінити роль', loadErrorMessage(error, 'Спробуйте ще раз'));
+      errorDialog('Не вдалося змінити роль', error);
     } finally {
       setSaving(false);
     }

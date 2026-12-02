@@ -7,7 +7,6 @@ import {
   Pressable,
   SafeAreaView,
   ScrollView,
-  Alert,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { KeyboardAwareFlatList } from "react-native-keyboard-aware-scroll-view";
@@ -19,6 +18,8 @@ import { useAuth } from "../AuthContext";
 import OrderCardSkeleton from "../components/OrderCardSkeleton";
 import LoadErrorNotice from "../components/LoadErrorNotice";
 import { loadErrorMessage } from "../loadError";
+import { errorDialog } from "../errorDialog";
+import { useToast } from "../components/Toast";
 import { markOrderUpdatesSeen, reconcileOrderUpdates } from "../orderUpdates";
 import { subscribeOrderChanges } from "../orderChangeEvents";
 import { openLocationInMaps } from "../maps";
@@ -43,6 +44,7 @@ const MOVE_TO_HISTORY_TITLE = "Завершити замовлення";
 export default function MyOrdersScreen({ navigation, route }) {
   const { token, role } = useAuth();
   const { sheet: statusSheet, requestStatusChange } = useStatusConfirmSheet({ token });
+  const toast = useToast();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -261,10 +263,10 @@ export default function MyOrdersScreen({ navigation, route }) {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
       });
-      Alert.alert("Замовлення видалено");
+      toast.show("Замовлення видалено");
       load();
     } catch (err) {
-      Alert.alert('Не вдалося видалити замовлення', err?.message || 'Спробуйте ще раз');
+      errorDialog("Не вдалося видалити замовлення", err);
     }
   }
 

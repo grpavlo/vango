@@ -4,7 +4,6 @@ import {
   View,
   Text,
   StyleSheet,
-  Alert,
   TouchableOpacity,
   Image,
   ScrollView,
@@ -64,6 +63,8 @@ import { openLocationInMaps } from '../maps';
 import { completedOrdersText, customerFinishWaitText, formatMoneyUah, formatRating, getRealRating, interestedDriversText, orderDisplayNumber } from '../format';
 import LoadErrorNotice from '../components/LoadErrorNotice';
 import { loadErrorMessage } from '../loadError';
+import { errorDialog } from '../errorDialog';
+import { useToast } from '../components/Toast';
 import DriverCompletionCelebration, {
   getOrderCompletionEarnings,
 } from '../components/DriverCompletionCelebration';
@@ -631,6 +632,7 @@ export default function OrderDetailScreen({ route, navigation }) {
   const notificationOpenedAt = params.notificationOpenedAt ?? null;
   const { token, role, userId } = useAuth();
   const { sheet: statusSheet, requestStatusChange } = useStatusConfirmSheet({ token });
+  const toast = useToast();
   const [order, setOrder] = useState(role === 'DRIVER' ? null : initialOrder);
   const isOwnOrder = userId != null && String(order?.customerId ?? order?.customer?.id) === String(userId);
   const [previewPhotoUri, setPreviewPhotoUri] = useState(null);
@@ -1124,12 +1126,12 @@ export default function OrderDetailScreen({ route, navigation }) {
         const hourlyRate = Number(cityHourlyRate);
         const minHours = Number(cityMinHours);
         if (!Number.isFinite(hourlyRate) || hourlyRate <= 0) {
-          Alert.alert('Помилка', 'Вкажіть коректну ставку за годину');
+          toast.show('Вкажіть ставку за годину');
           setRespondLoading(false);
           return;
         }
         if (!Number.isFinite(minHours) || minHours <= 0) {
-          Alert.alert('Помилка', 'Вкажіть коректний мінімум годин');
+          toast.show('Вкажіть мінімум годин');
           setRespondLoading(false);
           return;
         }
@@ -1142,7 +1144,7 @@ export default function OrderDetailScreen({ route, navigation }) {
         const offerPrice = driverOfferPrice();
         const finalPriceNumber = Number(offerPrice);
         if (offerPrice === '' || !Number.isFinite(finalPriceNumber) || finalPriceNumber <= 0) {
-          Alert.alert('\u041f\u043e\u0442\u0440\u0456\u0431\u043d\u0430 \u0446\u0456\u043d\u0430', '\u0412\u043a\u0430\u0436\u0456\u0442\u044c \u0444\u0456\u043d\u0430\u043b\u044c\u043d\u0443 \u0446\u0456\u043d\u0443');
+          toast.show('Вкажіть вашу ціну');
           setRespondLoading(false);
           return;
         }
@@ -1169,9 +1171,9 @@ export default function OrderDetailScreen({ route, navigation }) {
       setRespondLoading(false);
       const msg = err?.message || '';
       if (msg.includes('limit') || msg.includes('MAX')) {
-        Alert.alert('Ліміт відгуків', 'Завершіть поточні обговорення перед новими відгуками');
+        infoDialog({ title: 'Забагато активних відгуків', message: 'Завершіть поточні обговорення, щоб відгукнутися на нові замовлення.' });
       } else {
-        Alert.alert('Помилка', msg || 'Не вдалося відгукнутися');
+        errorDialog('Не вдалося відгукнутися', err);
       }
     }
   }
@@ -1194,7 +1196,7 @@ export default function OrderDetailScreen({ route, navigation }) {
       const offerPrice = driverOfferPrice();
       const finalPriceNumber = Number(offerPrice);
       if (offerPrice === '' || !Number.isFinite(finalPriceNumber) || finalPriceNumber <= 0) {
-        Alert.alert('\u041f\u043e\u0442\u0440\u0456\u0431\u043d\u0430 \u0446\u0456\u043d\u0430', '\u0412\u043a\u0430\u0436\u0456\u0442\u044c \u0444\u0456\u043d\u0430\u043b\u044c\u043d\u0443 \u0446\u0456\u043d\u0443');
+        toast.show('Вкажіть вашу ціну');
         setRespondLoading(false);
         return;
       }
@@ -1207,9 +1209,9 @@ export default function OrderDetailScreen({ route, navigation }) {
       setRespondLoading(false);
       const msg = err?.message || '';
       if (msg.includes('limit') || msg.includes('MAX')) {
-        Alert.alert('Ліміт відгуків', 'Завершіть поточні обговорення перед новими відгуками');
+        infoDialog({ title: 'Забагато активних відгуків', message: 'Завершіть поточні обговорення, щоб відгукнутися на нові замовлення.' });
       } else {
-        Alert.alert('Помилка', msg || 'Не вдалося підтвердити');
+        errorDialog('Не вдалося підтвердити', err);
       }
     }
   }
@@ -1238,7 +1240,7 @@ export default function OrderDetailScreen({ route, navigation }) {
         navigation.goBack();
       }
     } catch (err) {
-      Alert.alert('Помилка', err?.message || 'Не вдалося зберегти результат');
+      errorDialog('Не вдалося зберегти результат', err);
     } finally {
       setCallResultLoading(false);
     }
@@ -1250,7 +1252,7 @@ export default function OrderDetailScreen({ route, navigation }) {
       await withdrawResponse(order.id, myResponse.id, token);
       setMyResponse(null);
     } catch (err) {
-      Alert.alert('Помилка', err?.message || 'Не вдалося відкликати відгук');
+      errorDialog('Не вдалося відкликати відгук', err);
     }
   }
 
@@ -1266,7 +1268,7 @@ export default function OrderDetailScreen({ route, navigation }) {
       const resp = await submitCallResult(order.id, myResponse.id, token, 'agreed');
       setMyResponse(resp);
     } catch (err) {
-      Alert.alert('Помилка', err?.message || 'Не вдалося підтвердити');
+      errorDialog('Не вдалося підтвердити', err);
     }
   }
 
@@ -1277,7 +1279,7 @@ export default function OrderDetailScreen({ route, navigation }) {
       setOrder(updated);
       loadResponses();
     } catch (err) {
-      Alert.alert('Помилка', err?.message || 'Не вдалося підтвердити');
+      errorDialog('Не вдалося підтвердити', err);
     }
   }
 
@@ -1304,7 +1306,7 @@ export default function OrderDetailScreen({ route, navigation }) {
   async function submitCounterOfferForSelected() {
     const value = Number(counterOfferValue);
     if (!Number.isFinite(value) || value <= 0 || !counterOfferResponse?.id) {
-      Alert.alert('Помилка', 'Вкажіть коректну ціну');
+      toast.show('Вкажіть ціну');
       return;
     }
     try {
@@ -1313,7 +1315,7 @@ export default function OrderDetailScreen({ route, navigation }) {
       closeCounterOfferModal();
       await refreshOrderState();
     } catch (err) {
-      Alert.alert('Помилка', err?.message || 'Не вдалося надіслати контрпропозицію');
+      errorDialog('Не вдалося надіслати контрпропозицію', err);
     } finally {
       setCounterOfferLoading(false);
     }
@@ -1343,7 +1345,7 @@ export default function OrderDetailScreen({ route, navigation }) {
       }
       await refreshOrderState();
     } catch (err) {
-      Alert.alert('Помилка', err?.message || 'Не вдалося обробити контрпропозицію');
+      errorDialog('Не вдалося обробити контрпропозицію', err);
     }
   }
 
@@ -1352,7 +1354,7 @@ export default function OrderDetailScreen({ route, navigation }) {
       await rejectResponse(order.id, responseId, token);
       loadResponses();
     } catch (err) {
-      Alert.alert('Помилка', err?.message || 'Не вдалося відхилити');
+      errorDialog('Не вдалося відхилити', err);
     }
   }
 
@@ -1442,10 +1444,10 @@ export default function OrderDetailScreen({ route, navigation }) {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
-      Alert.alert('Замовлення видалено');
+      toast.show('Замовлення видалено');
       navigation.goBack();
     } catch (err) {
-      Alert.alert('Не вдалося видалити замовлення', err?.message || 'Спробуйте ще раз');
+      errorDialog('Не вдалося видалити замовлення', err);
     }
   }
 
@@ -1582,7 +1584,7 @@ export default function OrderDetailScreen({ route, navigation }) {
         loadResponses();
       }
     } catch (err) {
-      Alert.alert('Помилка', err?.message || 'Не вдалося скасувати водія');
+      errorDialog('Не вдалося скасувати водія', err);
     }
   }
 

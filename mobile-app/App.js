@@ -1,11 +1,10 @@
 import React, { useEffect, useRef, useCallback, useState } from 'react';
-import { Alert } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Host } from 'react-native-portalize';
 import { ToastProvider } from './src/components/Toast';
-import { ConfirmDialogHost } from './src/components/ConfirmDialog';
+import { ConfirmDialogHost, confirmDialog, infoDialog } from './src/components/ConfirmDialog';
 import StartupAnimation from './src/components/StartupAnimation';
 import { AuthProvider, useAuth } from './src/AuthContext';
 import TestAccountNotice from './src/components/TestAccountNotice';
@@ -364,17 +363,19 @@ export default function App() {
       if (shownInAppNotificationIdsRef.current.has(dedupeKey)) return;
       shownInAppNotificationIdsRef.current.add(dedupeKey);
 
-      const buttons = hasAction
-        ? [
-            { text: 'Закрити', style: 'cancel' },
-            {
-              text: 'Відкрити',
-              onPress: () => handleNotificationNavigation(data, request.identifier),
-            },
-          ]
-        : [{ text: 'OK' }];
-
-      Alert.alert(title || 'Сповіщення', body || '', buttons);
+      // Our own dialog instead of the system alert, with the same two choices.
+      if (hasAction) {
+        confirmDialog({
+          title: title || 'Сповіщення',
+          message: body || '',
+          confirmLabel: 'Відкрити',
+          cancelLabel: 'Закрити',
+        }).then((open) => {
+          if (open) handleNotificationNavigation(data, request.identifier);
+        });
+      } else {
+        infoDialog({ title: title || 'Сповіщення', message: body || '', buttonLabel: 'Зрозуміло' });
+      }
     },
     [buildNavigationAction, handleNotificationNavigation]
   );

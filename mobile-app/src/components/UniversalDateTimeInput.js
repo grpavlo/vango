@@ -1,9 +1,8 @@
 import React, { useState } from 'react';
-import { View, TouchableOpacity, StyleSheet, Platform } from 'react-native';
-import DateTimePicker from '@react-native-community/datetimepicker';
+import { View, TouchableOpacity, StyleSheet } from 'react-native';
+import DateTimeSheet from './DateTimeSheet';
 import { Ionicons } from '@expo/vector-icons';
 import AppInput from './AppInput';
-import { colors } from './Colors';
 
 export default function UniversalDateTimeInput({
   value,
@@ -23,6 +22,8 @@ export default function UniversalDateTimeInput({
           if (mode === 'time') setShowTime(true);
           else setShowDate(true);
         }}
+        accessibilityRole="button"
+        accessibilityLabel={`${mode === 'time' ? 'Час' : 'Дата'}: ${format(value, mode) || placeholder || 'не обрано'}`}
       >
         <View>
           <AppInput
@@ -40,45 +41,35 @@ export default function UniversalDateTimeInput({
           />
         </View>
       </TouchableOpacity>
-      {showDate && (
-        <DateTimePicker
-          accentColor={colors.green}
-          value={value || new Date()}
-          mode="date"
-          is24Hour
-          display={Platform.OS === 'ios' ? 'inline' : 'default'}
-          onChange={(_e, selected) => {
-            setShowDate(false);
-            if (!selected) return;
-            const newDate = new Date(selected);
-            if (mode === 'datetime') {
-              setTempDate(newDate);
-              setShowTime(true);
-            } else {
-              onChange(newDate);
-            }
-          }}
-        />
-      )}
-      {showTime && (
-        <DateTimePicker
-          accentColor={colors.green}
-          value={mode === 'datetime' ? tempDate : value || new Date()}
-          mode="time"
-          is24Hour
-          display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-          onChange={(_e, selected) => {
-            setShowTime(false);
-            if (!selected) return;
-            const base = mode === 'datetime' ? tempDate : value || new Date();
-            const newDate = new Date(base);
-            newDate.setHours(selected.getHours());
-            newDate.setMinutes(selected.getMinutes());
-            onChange(newDate);
-          }}
-        />
-      )}
-
+      <DateTimeSheet
+        visible={showDate}
+        mode="date"
+        value={value || new Date()}
+        onCancel={() => setShowDate(false)}
+        onConfirm={(selected) => {
+          setShowDate(false);
+          if (mode === 'datetime') {
+            setTempDate(selected);
+            setShowTime(true);
+          } else {
+            onChange(selected);
+          }
+        }}
+      />
+      <DateTimeSheet
+        visible={showTime}
+        mode="time"
+        value={mode === 'datetime' ? tempDate : value || new Date()}
+        onCancel={() => setShowTime(false)}
+        onConfirm={(selected) => {
+          setShowTime(false);
+          const base = mode === 'datetime' ? tempDate : value || new Date();
+          const newDate = new Date(base);
+          newDate.setHours(selected.getHours());
+          newDate.setMinutes(selected.getMinutes());
+          onChange(newDate);
+        }}
+      />
     </View>
   );
 }

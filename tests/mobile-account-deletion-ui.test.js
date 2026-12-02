@@ -76,7 +76,7 @@ test('deletion remains available in Settings while profile data is still loading
       '../components/ListItem':'ListItem','../components/Colors':colors,
       '../components/ProfileCardSkeleton':'Skeleton','../components/HeaderActions':'Header',
       '../../app.json':{expo:{version:'test'}},
-      '../components/LoadErrorNotice':'LoadErrorNotice','../loadError':{loadErrorMessage:(e,f)=>f},
+      '../components/LoadErrorNotice':'LoadErrorNotice','../loadError':{loadErrorMessage:(e,f)=>f},'../errorDialog':{errorDialog(){}},
       '../format':load('src/format.js'),
     });
     const nodes=elements(module.default({navigation:{setOptions(){},navigate:route=>navigations.push(route)}}));
@@ -91,7 +91,7 @@ test('registration and unfinished profile screens expose deletion without first 
     const dependencies={react:hooks,'react-native':native,'../AuthContext':{useAuth:()=>({role})},
       '../components/AppButton':'Button','../components/RoleSwitch':'RoleSwitch',
       './EditCustomerProfileScreen':'CustomerProfile','./EditProfile':'DriverProfile',
-      '../loadError':{loadErrorMessage:(e,f)=>f},'@expo/vector-icons':{Ionicons:'Icon',MaterialCommunityIcons:'Icon'},
+      '../loadError':{loadErrorMessage:(e,f)=>f},'../errorDialog':{errorDialog(){}},'@expo/vector-icons':{Ionicons:'Icon',MaterialCommunityIcons:'Icon'},
       '../components/Colors':colors};
     const filename=role?'src/screens/RoleProfileWrapper.js':'src/screens/RoleScreen.js';
     const module=load(filename,dependencies);

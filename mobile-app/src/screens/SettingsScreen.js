@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useState } from "react";
-import { View, Image, StyleSheet, ScrollView, Alert } from "react-native";
+import { View, Image, StyleSheet, ScrollView } from "react-native";
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import AppButton from "../components/AppButton";
@@ -14,6 +14,7 @@ import HeaderActions from "../components/HeaderActions";
 import appConfig from "../../app.json";
 import LoadErrorNotice from "../components/LoadErrorNotice";
 import { loadErrorMessage } from "../loadError";
+import { errorDialog } from "../errorDialog";
 import { completedOrdersText, formatPhone, formatRating, getCompletedCount, getRealRating } from "../format";
 
 const appVersion = appConfig?.expo?.version;
@@ -101,7 +102,7 @@ export default function SettingsScreen({ navigation }) {
         setUser(me);
         setProfileError("");
       } catch (error) {
-        Alert.alert('Не вдалося змінити роль', error.message || 'Спробуйте ще раз');
+        errorDialog('Не вдалося змінити роль', error);
       } finally {
         setLoadingProfile(false);
       }
