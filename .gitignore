@@ -34,3 +34,9 @@ uploads/*
 
 # Локальний лист розробнику з результатами тесту
 /ЛИСТ_РОЗРОБНИКУ.md
+
+# macOS service files and local caches
+.DS_Store
+Icon?
+.sites-runtime/
+*.tsbuildinfo
