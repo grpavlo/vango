@@ -22,7 +22,7 @@ const controller = read('../../src/controllers/orderController.js');
 function res() { return { statusCode: 200, status(n) { this.statusCode = n; return this; }, send(v) { this.body = v; }, json(v) { this.body = v; } }; }
 
 test('mobile price inputs remain editable and retain the amount when negotiable is toggled', () => {
-  for (const file of ['CreateOrderScreen.js', 'EditOrderScreen.js']) {
+  for (const file of ['OrderFormScreen.js']) {
     const source = read('../../mobile-app/src/screens/' + file);
     const input = find(source, n => ts.isJsxSelfClosingElement(n) && n.tagName.getText() === 'AppInput' &&
       n.attributes.properties.some(p => p.name?.text === 'onChangeText' && p.getText().includes('setSystemPrice')));
@@ -37,21 +37,7 @@ test('mobile price inputs remain editable and retain the amount when negotiable 
   }
 });
 
-test('mobile create sends the entered starting price with or without negotiation, including optional blank', async () => {
-  const source = read('../../mobile-app/src/screens/CreateOrderScreen.js');
-  for (const agreedPrice of [false, true]) for (const systemPrice of ['2350', ...(agreedPrice ? [''] : [])]) {
-    const dates = { loadFrom: new Date(), loadTo: new Date(), unloadFrom: new Date(), unloadTo: new Date() };
-    let body;
-    const handler = load(source, 'create', { FormData, Math, String, console, ...dates,
-      isLocalQuickOrder: false, freeDate: false, effectiveOrderType: 'LONG_DISTANCE', isLocalSelected: false,
-      pickup: null, dropoff: null, description: 'cargo', cargoLength: '', cargoWidth: '', cargoHeight: '', cargoWeight: '', cargoVolume: '0',
-      parseLocaleNumber: Number, distance: 100, loadHelp: false, unloadHelp: false, payment: 'cash',
-      isEffectiveLocalOrder: false, photos: [], agreedPrice, systemPrice, adjust: 0, token: 'test',
-      resetForm() {}, navigation: { navigate() {} }, apiFetch: async (_path, options) => { body = options.body; } });
-    await handler(); assert.ok(body); assert.equal(body.get('price'), systemPrice || '0');
-    assert.equal(body.get('agreedPrice'), String(agreedPrice));
-  }
-});
+// The mobile request body (price with/without negotiation) is covered by tests/mobile-order-form.test.js.
 
 test('backend create retains a negotiated starting amount and permits no starting amount', async () => {
   for (const price of ['2350', '0']) {
@@ -78,6 +64,7 @@ function detailHarness({ status = 'CREATED', driverId = null, fails = false, tok
     portalPath: p => '/portal' + p, customerMoney: () => '', customerOrderPrice: () => '', customerTimelineEntries: () => [], orderPhotoSections: () => [],
     orderDateUpdateHint: () => '', customerDateTime: () => '', customerRoute: () => '', orderTab: () => '', customerStatusLabel: () => '',
     orderAddress: () => '', customerLoadDateTime: () => '', customerUnloadDateTime: () => '', orderDimensions: () => '', orderSchedule: () => '',
+    customerStatusChip: () => ({ label: '', tone: 'neutral' }), customerStageIndex: () => 0, customerStageTime: () => '', customerDriverName: () => '', CUSTOMER_STAGES: [], customerTripsWord: () => '', customerDistanceKm: () => '', arrivalEtaLabel: () => '', customerInitials: () => '', proposalCount: () => '', realRating: () => null, formatRating: String,
     ...Object.fromEntries(['VIcon', 'FactVisual', 'OrderReceivedRatingCard', 'CustomerRatingCard', 'DriverOffers', 'OrderEditForm', 'CustomerSystemConfirm'].map(n => [n, n])),
   };
   const Component = load(portal, 'LiveOrderDetailView', context);
@@ -124,7 +111,7 @@ test('fresh order list shows deletion success once and clears the query marker',
   const context = { require: () => jsx, exports: {}, URL, Object,
     useState(initial) { const i = index++; if (!(i in slots)) slots[i] = initial; return [slots[i], v => { slots[i] = v; }]; },
     useEffect(fn) { effect = fn; }, window: { location: { href: 'https://example.test/portal/customer/orders?deleted=1' }, history: { state: null, replaceState: (_state, _title, url) => { replaced = url; } } },
-    orderTab: () => '', portalPath: p => '/portal' + p, VIcon: 'VIcon', OrderViewSwitch: 'OrderViewSwitch', CustomerOrderRow: 'CustomerOrderRow', CustomerOrdersKanban: 'CustomerOrdersKanban',
+    orderTab: () => '', portalPath: p => '/portal' + p, VIcon: 'VIcon', OrderViewSwitch: 'OrderViewSwitch', CustomerOrderRow: 'CustomerOrderRow', CustomerOrdersKanban: 'CustomerOrdersKanban', ordersWord: () => '', EmptyState: 'EmptyState',
   };
   const Component = load(portal, 'LiveOrdersView', context);
   Component({ orders: [] }); effect(); index = 0;

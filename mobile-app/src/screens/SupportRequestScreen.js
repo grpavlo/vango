@@ -145,7 +145,7 @@ export default function SupportRequestScreen() {
             <View style={styles.iconWrap}>
               <Ionicons name="construct-outline" size={30} color={colors.primary} />
             </View>
-            <Text style={styles.title}>Питання розробникам</Text>
+            <Text style={styles.title}>Написати в підтримку</Text>
             <Text style={styles.subtitle}>
               Опишіть, що незрозуміло або що не працює. Ми зафіксуємо питання й
               передамо його команді.
@@ -201,7 +201,7 @@ export default function SupportRequestScreen() {
               ) : (
                 <Ionicons name="send" size={18} color="#FFFFFF" />
               )}
-              <Text style={styles.submitText}>Передати розробникам</Text>
+              <Text style={styles.submitText}>Надіслати</Text>
             </TouchableOpacity>
           </View>
 

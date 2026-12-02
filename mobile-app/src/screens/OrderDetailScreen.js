@@ -16,8 +16,6 @@ import {
   AppState,
   Keyboard,
 } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
-import { ensurePhotoPermission } from '../photoPermissions';
 import AsyncStorage from '../personalStorage';
 import AppButton from '../components/AppButton';
 import AccountAvatar from '../components/AccountAvatar';
@@ -42,11 +40,30 @@ import {
 import { colors } from '../components/Colors';
 import { useAuth } from '../AuthContext';
 import StatusTimeline from '../components/StatusTimeline';
+import StatusChip from '../components/StatusChip';
+import { confirmDialog, infoDialog } from '../components/ConfirmDialog';
+import { useStatusConfirmSheet } from '../components/StatusConfirmSheet';
+import { patchOrderStatus } from '../orderStatusUpdate';
+import {
+  confirmDeliveryDialog,
+  deleteOrderDialog,
+  moveToHistoryDialog,
+  cancelDriverDialog,
+  rejectCounterOfferDialog,
+  chooseDriverDialog,
+  rejectResponseDialog,
+} from '../orderDialogs';
+import OrderStageProgress, { getOrderStageIndex } from '../components/OrderStageProgress';
+import { getOrderStatusView } from '../orderStatus';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppText from '../components/AppText';
 import Screen from '../components/Screen';
 import { markOrderUpdatesSeen } from '../orderUpdates';
 import { subscribeOrderChanges } from '../orderChangeEvents';
 import { openLocationInMaps } from '../maps';
+import { completedOrdersText, customerFinishWaitText, formatMoneyUah, formatRating, getRealRating, interestedDriversText, orderDisplayNumber } from '../format';
+import LoadErrorNotice from '../components/LoadErrorNotice';
+import { loadErrorMessage } from '../loadError';
 import DriverCompletionCelebration, {
   getOrderCompletionEarnings,
 } from '../components/DriverCompletionCelebration';
@@ -62,10 +79,7 @@ const FEATURE_FLAGS = {
 };
 
 const CUSTOMER_IN_PROGRESS_HISTORY_DELAY_MS = 3 * 24 * 60 * 60 * 1000;
-const MOVE_TO_HISTORY_TITLE =
-  "\u041f\u0435\u0440\u0435\u043c\u0456\u0441\u0442\u0438 \u0437\u0430\u043c\u043e\u0432\u043b\u0435\u043d\u043d\u044f \u0432 \u0456\u0441\u0442\u043e\u0440\u0456\u044e";
-const MOVE_TO_HISTORY_WAIT_TEXT =
-  "\u041a\u043d\u043e\u043f\u043a\u0430 \u043f\u0435\u0440\u0435\u043c\u0456\u0449\u0435\u043d\u043d\u044f \u0432 \u0456\u0441\u0442\u043e\u0440\u0456\u044e \u0437'\u044f\u0432\u0438\u0442\u044c\u0441\u044f";
+const MOVE_TO_HISTORY_TITLE = "Завершити замовлення";
 
 const statusLabels = {
   CREATED: 'Створено',
@@ -77,18 +91,6 @@ const statusLabels = {
   CANCELLED: 'Скасовано',
   REJECTED: 'Відмовлено',
   DRIVER_REFUSAL: '\u0412\u0456\u0434\u043c\u043e\u0432\u0430 \u0432\u043e\u0434\u0456\u044f',
-};
-
-const responseStatusLabelsDriver = {
-  RESPONDED: 'Ви відгукнулися',
-  CALL_MADE: 'Дзвінок здійснений',
-  PENDING_CONFIRM: 'Очікується рішення замовника',
-  DISCUSSING: 'Ведеться обговорення',
-  COUNTER_OFFERED: 'Замовник запропонував іншу ціну. Очікується ваше рішення',
-  CONFIRMED: 'Підтверджено',
-  DECLINED: 'Відхилено',
-  REJECTED: 'Відхилено замовником',
-  EXPIRED: 'Час вичерпано',
 };
 
 const responseStatusLabelsCustomer = {
@@ -156,13 +158,13 @@ function formatCityOfferSummary(response) {
   const minHours = Number(response.minHours);
   const eta = CITY_ARRIVAL_ETA_LABELS[response.arrivalEta] || response.arrivalEta || '';
   if (!Number.isFinite(hourly) || !Number.isFinite(minHours)) return null;
-  return `${Math.round(hourly)} грн/год • мін ${Math.round(minHours)} год • Буде ${eta}`;
+  return `${formatMoneyUah(hourly)}/год · мін ${Math.round(minHours)} год · буде ${eta}`;
 }
 
 function formatResponseFinalPrice(response) {
   const offered = Number(response?.finalPriceOffer);
   if (!Number.isFinite(offered) || offered <= 0) return null;
-  return `${Math.round(offered)} грн`;
+  return formatMoneyUah(offered);
 }
 
 const historyActorLabels = {
@@ -176,21 +178,6 @@ const priceFieldLabels = {
   price: 'ціну',
 };
 
-function statusColor(status) {
-  switch (status) {
-    case 'CREATED':
-      return colors.green;
-    case 'PENDING':
-      return '#FBBF24';
-    case 'REJECTED':
-    case 'CANCELLED':
-      return colors.red;
-    case 'COMPLETED':
-      return colors.gray900;
-    default:
-      return colors.green;
-  }
-}
 
 function formatTime(dateStr) {
   const d = toLocalDate(dateStr);
@@ -203,7 +190,7 @@ function formatDate(dateStr) {
   const d = toLocalDate(dateStr);
   if (Number.isNaN(d.getTime())) return '';
   const pad = (n) => (n < 10 ? `0${n}` : n);
-  return `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()}`;
+  return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
 }
 
 function toLocalDate(value) {
@@ -255,6 +242,79 @@ function formatDateTimeLocal(value) {
   return `${date} ${time}`;
 }
 
+
+function formatFactNumber(value) {
+  const num = Number(String(value ?? '').replace(',', '.'));
+  if (!Number.isFinite(num) || num <= 0) return '';
+  return String(Math.round(num * 100) / 100).replace('.', ',');
+}
+
+// Чотири головні параметри замовлення для сітки 2×2; порожні не показуємо.
+function buildOrderFacts(order, cargoVolumeDisplay) {
+  const facts = [];
+  const distance = Number(order?.distance);
+  if (FEATURE_FLAGS.SHOW_DISTANCE && Number.isFinite(distance) && distance > 0) {
+    facts.push({ key: 'distance', label: 'Відстань', value: `≈ ${Math.round(distance)} км` });
+  }
+  facts.push({ key: 'price', label: 'Ціна', value: formatOrderPriceValue(order) });
+  const cargo = [
+    formatFactNumber(order?.cargoWeight) && `${formatFactNumber(order.cargoWeight)} кг`,
+    formatFactNumber(cargoVolumeDisplay) && `${formatFactNumber(cargoVolumeDisplay)} м³`,
+  ].filter(Boolean);
+  if (FEATURE_FLAGS.SHOW_CARGO_DIMENSIONS && cargo.length > 0) {
+    facts.push({ key: 'cargo', label: 'Вантаж', value: cargo.join(' · ') });
+  }
+  facts.push({
+    key: 'payment',
+    label: 'Оплата',
+    value: order?.payment === 'card' ? 'Картка' : 'Готівка',
+  });
+  return facts;
+}
+
+function formatLoadHelp(order) {
+  if (order?.loadHelp && order?.unloadHelp) return 'Завантаження і розвантаження';
+  if (order?.loadHelp) return 'Лише завантаження';
+  if (order?.unloadHelp) return 'Лише розвантаження';
+  return 'Не потрібна';
+}
+
+function getStageHeadline(status, role) {
+  const isDriver = role === 'DRIVER';
+  switch (status) {
+    case 'ACCEPTED':
+      return isDriver ? 'Їдьте на завантаження' : 'Водій їде до вас';
+    case 'IN_PROGRESS':
+      return isDriver ? 'Везіть вантаж до місця розвантаження' : 'Вантаж у водія';
+    case 'DELIVERED':
+      return isDriver ? 'Чекаємо підтвердження замовника' : 'Підтвердьте доставку';
+    case 'COMPLETED':
+      return 'Замовлення виконано';
+    default:
+      return null;
+  }
+}
+
+// Час, коли замовлення перейшло в поточний статус: «22:57» сьогодні або «25.11, 22:57».
+function formatStageSince(order) {
+  const history = parseOrderHistory(order);
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const entry = history[i];
+    if (entry?.status !== order?.status || !entry?.at) continue;
+    const d = toLocalDate(entry.at);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = (n) => (n < 10 ? `0${n}` : n);
+    const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const today = new Date();
+    const sameDay =
+      d.getFullYear() === today.getFullYear() &&
+      d.getMonth() === today.getMonth() &&
+      d.getDate() === today.getDate();
+    return sameDay ? time : `${pad(d.getDate())}.${pad(d.getMonth() + 1)}, ${time}`;
+  }
+  return '';
+}
+
 function formatTimingOptionDetail(order) {
   switch (order?.timingOption) {
     case 'ASAP':
@@ -283,7 +343,7 @@ function formatPriceValue(value) {
   if (value === null || value === undefined) return null;
   const num = Number(value);
   if (!Number.isFinite(num)) return null;
-  return `${Math.round(num).toLocaleString('uk-UA')} грн`;
+  return formatMoneyUah(num);
 }
 
 function getPriceNumber(value) {
@@ -323,7 +383,7 @@ function formatOrderPriceValue(order) {
   }
   if (shouldShowAgreedPriceOnly(order)) return 'Договірна';
   if (!Number.isFinite(price)) return order?.agreedPrice ? 'Договірна' : '-';
-  return `${Math.round(price)} грн${order?.agreedPrice ? ' (Договірна)' : ''}`;
+  return `${formatMoneyUah(price)}${order?.agreedPrice ? ' (договірна)' : ''}`;
 }
 
 function getDisplayRating(value) {
@@ -331,21 +391,28 @@ function getDisplayRating(value) {
   return Number.isFinite(rating) && rating > 0 ? rating : null;
 }
 
-function getCompletedOrders(value) {
-  const count = Number(value);
-  return Number.isFinite(count) && count >= 0 ? Math.floor(count) : 0;
-}
-
-function RatingSummary({ label, rating, completedOrders, style }) {
-  const displayRating = getDisplayRating(rating);
-  if (!displayRating) return null;
+// «★ 4,8 · 12 поїздок» або «Новий водій · ще немає оцінок». subject — чий рейтинг.
+function RatingSummary({ label, rating, ratingCount, completedOrders, subject = 'DRIVER', style }) {
+  const displayRating = getRealRating(rating, ratingCount);
+  if (!displayRating) {
+    return (
+      <View style={[styles.ratingSummaryRow, style]}>
+        <Text style={styles.ratingSummaryLabel}>
+          {subject === 'CUSTOMER' ? 'Новий замовник' : 'Новий водій'} · ще немає оцінок
+        </Text>
+      </View>
+    );
+  }
   return (
-    <View style={[styles.ratingSummaryRow, style]}>
-      <Text style={styles.ratingSummaryLabel}>{label}:</Text>
+    <View
+      style={[styles.ratingSummaryRow, style]}
+      accessible
+      accessibilityLabel={`${label ? `${label}: ` : ''}${formatRating(displayRating)} з 5, ${completedOrdersText(completedOrders, subject)}`}
+    >
+      {label ? <Text style={styles.ratingSummaryLabel}>{label}:</Text> : null}
       <Ionicons name="star" size={15} color="#F59E0B" />
-      <Text style={styles.ratingSummaryText}>{displayRating.toFixed(1)}</Text>
-      <Ionicons name="checkmark-circle" size={15} color={colors.green} style={styles.completedSummaryIcon} />
-      <Text style={styles.completedSummaryText}>{getCompletedOrders(completedOrders)}</Text>
+      <Text style={styles.ratingSummaryText}>{formatRating(displayRating)}</Text>
+      <Text style={styles.ratingSummaryLabel}> · {completedOrdersText(completedOrders, subject)}</Text>
     </View>
   );
 }
@@ -485,11 +552,7 @@ function getMoveToHistoryWaitText(order, role, currentTimeMs = Date.now()) {
   if (!inProgressAtMs) return '';
   const remainingMs = CUSTOMER_IN_PROGRESS_HISTORY_DELAY_MS - (currentTimeMs - inProgressAtMs);
   if (remainingMs <= 0) return '';
-  const remainingHours = Math.ceil(remainingMs / (60 * 60 * 1000));
-  if (remainingHours >= 24) {
-    return `${MOVE_TO_HISTORY_WAIT_TEXT} через ${Math.ceil(remainingHours / 24)} дн.`;
-  }
-  return `${MOVE_TO_HISTORY_WAIT_TEXT} через ${remainingHours} год.`;
+  return customerFinishWaitText(remainingMs, currentTimeMs - inProgressAtMs);
 }
 
 function normalizeText(value) {
@@ -567,6 +630,7 @@ export default function OrderDetailScreen({ route, navigation }) {
   const notificationReminderStep = params.notificationReminderStep ?? null;
   const notificationOpenedAt = params.notificationOpenedAt ?? null;
   const { token, role, userId } = useAuth();
+  const { sheet: statusSheet, requestStatusChange } = useStatusConfirmSheet({ token });
   const [order, setOrder] = useState(role === 'DRIVER' ? null : initialOrder);
   const isOwnOrder = userId != null && String(order?.customerId ?? order?.customer?.id) === String(userId);
   const [previewPhotoUri, setPreviewPhotoUri] = useState(null);
@@ -608,19 +672,25 @@ export default function OrderDetailScreen({ route, navigation }) {
 
   // New response flow state
   const [myResponse, setMyResponse] = useState(null);
+  // Message for the full-screen error when the order itself could not be loaded.
+  const [orderLoadError, setOrderLoadError] = useState('');
+  const [orderRetrying, setOrderRetrying] = useState(false);
   const [responses, setResponses] = useState([]);
   const [showResultScreen, setShowResultScreen] = useState(false);
+  const [callResultLoading, setCallResultLoading] = useState(false);
   const [respondLoading, setRespondLoading] = useState(false);
   const [confirmTimeLeft, setConfirmTimeLeft] = useState(null);
   const [actionHeight, setActionHeight] = useState(0);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const insets = useSafeAreaInsets();
 
   const [keyboardOffset, setKeyboardOffset] = useState(0);
   const [finalPrice, setFinalPrice] = useState(order?.price ? String(order.price) : '');
   const [cityHourlyRate, setCityHourlyRate] = useState('');
   const [cityMinHours, setCityMinHours] = useState('');
   const [cityArrivalEta, setCityArrivalEta] = useState('UP_TO_30_MIN');
-  const [cityOfferExpanded, setCityOfferExpanded] = useState(false);
+  // Open by default: a driver without a saved rate must see the fields before the button.
+  const [cityOfferExpanded, setCityOfferExpanded] = useState(true);
   const [counterOfferModalVisible, setCounterOfferModalVisible] = useState(false);
   const [counterOfferValue, setCounterOfferValue] = useState('');
   const [counterOfferResponse, setCounterOfferResponse] = useState(null);
@@ -655,13 +725,17 @@ export default function OrderDetailScreen({ route, navigation }) {
   const HALF_FINAL_PRICE_INPUT_HEIGHT = 0;
   // На Android з edgeToEdgeEnabled вікно не зменшується під клавіатуру,
   // тож нижній блок (поле фінальної ціни) піднімаємо вручну на обох платформах.
-  const actionAreaBottom = keyboardHeight + 20;
+  // Панель прилягає до низу екрана, щоб під нею не просвічував текст;
+  // відступ від жестової панелі дає внутрішній padding.
+  const actionAreaBottom = keyboardHeight;
+  const actionAreaPaddingBottom = 10 + (keyboardHeight > 0 ? 0 : insets.bottom);
   const isCityOrder = Boolean(order?.isIntraCity);
   const cityOrderKey = useMemo(() => getOrderCityKey(order), [order?.pickupCity, order?.dropoffCity, order?.id]);
   const cityTemplateStorageKey = useMemo(
     () => (cityOrderKey ? `city-offer-template:${cityOrderKey}` : null),
     [cityOrderKey]
   );
+  const cityOfferValid = Number(cityHourlyRate) > 0 && Number(cityMinHours) > 0;
   const cityOfferTotalPreview = useMemo(() => {
     const hourly = Number(cityHourlyRate);
     const hours = Number(cityMinHours);
@@ -764,6 +838,7 @@ export default function OrderDetailScreen({ route, navigation }) {
         headers: { Authorization: `Bearer ${token}` },
       });
       setOrder(data);
+      setOrderLoadError('');
 
       if (useNewFlow && role === 'CUSTOMER') {
         try {
@@ -776,8 +851,10 @@ export default function OrderDetailScreen({ route, navigation }) {
         try {
           const resp = await fetchMyResponse(id, token);
           setMyResponse(resp);
-        } catch {
-          setMyResponse(null);
+        } catch (err) {
+          // Keep the last known response: resetting it to null would offer
+          // "Відгукнутися" again on an order the driver already responded to.
+          console.log('my response refresh error', err);
         }
       }
     } catch (err) {
@@ -786,6 +863,7 @@ export default function OrderDetailScreen({ route, navigation }) {
         return;
       }
       console.log(err);
+      setOrderLoadError(loadErrorMessage(err, 'Не вдалося завантажити замовлення. Спробуйте ще раз.'));
     }
   }, [initialOrder, orderId, token, role, useNewFlow, closeUnavailableOrder]);
   // ── WebSocket ──
@@ -841,6 +919,7 @@ export default function OrderDetailScreen({ route, navigation }) {
     setCityHourlyRate('');
     setCityMinHours('');
     setCityArrivalEta('UP_TO_30_MIN');
+    setCityOfferExpanded(true);
 
     async function loadTemplate() {
       try {
@@ -850,6 +929,8 @@ export default function OrderDetailScreen({ route, navigation }) {
         if (parsed?.hourlyRate) setCityHourlyRate(String(parsed.hourlyRate));
         if (parsed?.minHours) setCityMinHours(String(parsed.minHours));
         if (parsed?.arrivalEta) setCityArrivalEta(parsed.arrivalEta);
+        // A complete saved rate collapses the form to a one-line summary.
+        if (parsed?.hourlyRate && parsed?.minHours) setCityOfferExpanded(false);
       } catch {}
     }
 
@@ -1034,7 +1115,7 @@ export default function OrderDetailScreen({ route, navigation }) {
 
   // ── New flow: Respond ──
   async function handleRespond() {
-    if (isOwnOrder) { Alert.alert('Власне замовлення', 'Не можна відгукуватися на власне замовлення'); return; }
+    if (isOwnOrder) { infoDialog({ title: 'Це ваше замовлення', message: 'Відгукуватися на нього можуть інші водії.' }); return; }
     try {
       setRespondLoading(true);
       let payload = {};
@@ -1105,7 +1186,7 @@ export default function OrderDetailScreen({ route, navigation }) {
   }
 
   async function handleRespondImmediate() {
-    if (isOwnOrder) { Alert.alert('Власне замовлення', 'Не можна відгукуватися на власне замовлення'); return; }
+    if (isOwnOrder) { infoDialog({ title: 'Це ваше замовлення', message: 'Відгукуватися на нього можуть інші водії.' }); return; }
     if (isCityOrder) return;
     try {
       setRespondLoading(true);
@@ -1147,6 +1228,8 @@ export default function OrderDetailScreen({ route, navigation }) {
 
   // ── New flow: Submit call result ──
   async function handleCallResult(result) {
+    if (callResultLoading) return;
+    setCallResultLoading(true);
     try {
       const resp = await submitCallResult(order.id, myResponse.id, token, result);
       setMyResponse(resp);
@@ -1156,6 +1239,8 @@ export default function OrderDetailScreen({ route, navigation }) {
       }
     } catch (err) {
       Alert.alert('Помилка', err?.message || 'Не вдалося зберегти результат');
+    } finally {
+      setCallResultLoading(false);
     }
   }
 
@@ -1234,13 +1319,17 @@ export default function OrderDetailScreen({ route, navigation }) {
     }
   }
 
-  function promptConfirmWithPrice(response) {
-    const priceText = formatResponseFinalPrice(response) || '-';
-    Alert.alert('Ви погоджуєтесь із фінальною ціною?', 'Запропонована: ' + priceText, [
-      { text: 'Скасувати', style: 'cancel' },
-      { text: 'Запропонувати іншу ціну', onPress: () => openCounterOfferModal(response) },
-      { text: 'Погодитись', onPress: () => handleConfirmResponse(response.id) },
-    ]);
+  async function promptConfirmWithPrice(response) {
+    const priceText = isCityOrder ? null : formatResponseFinalPrice(response);
+    if (await confirmDialog(chooseDriverDialog(order, response?.driverName, priceText))) {
+      handleConfirmResponse(response.id);
+    }
+  }
+
+  async function promptRejectResponse(response) {
+    if (await confirmDialog(rejectResponseDialog(order, response?.driverName))) {
+      handleRejectResponse(response.id);
+    }
   }
 
   async function handleDriverCounterDecision(decision) {
@@ -1365,121 +1454,50 @@ export default function OrderDetailScreen({ route, navigation }) {
   }
 
   function confirmDelete() {
-    Alert.alert('Підтвердження', 'Видалити замовлення?', [
-      { text: 'Скасувати' },
-      { text: 'OK', onPress: remove },
-    ]);
+    confirmDialog(deleteOrderDialog(order)).then((ok) => {
+      if (ok) remove();
+    });
   }
 
   function confirmAction(message) {
     return new Promise((resolve) => {
-      Alert.alert('Підтвердження', message, [
-        { text: 'Скасувати', onPress: () => resolve(false) },
-        { text: 'OK', onPress: () => resolve(true) },
-      ]);
+      confirmDialog(message).then(resolve);
     });
   }
 
-  async function updateStatus(id, status, options = {}) {
+  async function updateStatus(id, status) {
     try {
-      const headers = { Authorization: `Bearer ${token}` };
-      let body;
-      const photoUris = Array.isArray(options.photoUris)
-        ? options.photoUris.filter(Boolean)
-        : options.photoUri
-        ? [options.photoUri]
-        : [];
-      if (photoUris.length > 0) {
-        const fd = new FormData();
-        fd.append('status', status);
-        photoUris.forEach((uri, index) => {
-          const filenameFromUri = uri.split('/').pop() || `photo-${Date.now()}-${index + 1}.jpg`;
-          const extMatch = /\.(\w+)$/.exec(filenameFromUri);
-          const normalizedName = extMatch ? filenameFromUri : `${filenameFromUri}.jpg`;
-          const ext = (extMatch ? extMatch[1] : 'jpg').toLowerCase();
-          const mime =
-            ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext || 'jpeg'}`;
-          const fieldName = photoUris.length === 1 ? 'statusPhoto' : 'statusPhotos';
-          fd.append(fieldName, { uri, name: normalizedName, type: mime });
-        });
-        body = fd;
-      } else {
-        body = JSON.stringify({ status });
-      }
-      const updated = await apiFetch(`/orders/${id}/status`, {
-        method: 'PATCH',
-        headers,
-        body,
-      });
+      const updated = await patchOrderStatus({ id, status, token });
       setOrder(updated);
       return updated;
     } catch (err) {
       console.log(err);
-      Alert.alert('Помилка', err?.message || 'Не вдалося оновити статус');
+      infoDialog({
+        title: 'Не вдалося оновити статус',
+        message: loadErrorMessage(err, 'Спробуйте ще раз.'),
+        tone: 'error',
+      });
       return null;
     }
   }
 
-  function askPhotoPrompt(message) {
-    return new Promise((resolve) => {
-      Alert.alert('Фото вантажу', message, [
-        { text: 'Пропустити', style: 'cancel', onPress: () => resolve(false) },
-        { text: 'Зробити фото', onPress: () => resolve(true) },
-      ]);
-    });
+  // Dialogs show the human order number; screen actions often only pass the id.
+  function dialogTarget(orderOrId) {
+    if (orderOrId && typeof orderOrId === 'object') return orderOrId;
+    return order?.id === orderOrId ? order : orderOrId;
   }
 
-  async function captureStatusPhotos() {
-    try {
-      if (!(await ensurePhotoPermission('camera'))) return [];
-      const collected = [];
-      let keepCapturing = true;
-      while (keepCapturing) {
-        const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.5 });
-        if (result.canceled) break;
-        const uri = result.assets?.[0]?.uri;
-        if (!uri) break;
-        collected.push(uri);
-        keepCapturing = await askAddMorePhotoPrompt();
-      }
-      return collected;
-    } catch (err) {
-      console.log(err);
-      Alert.alert('Помилка', 'Не вдалося зробити фото.');
-      return [];
-    }
-  }
-
-  function askAddMorePhotoPrompt() {
-    return new Promise((resolve) => {
-      Alert.alert('Додати ще фото?', '', [
-        { text: 'Ні', style: 'cancel', onPress: () => resolve(false) },
-        { text: 'Так', onPress: () => resolve(true) },
-      ]);
-    });
-  }
-
-  async function changeStatusWithOptionalPhoto(id, status, promptMessage) {
-    const wantsPhoto = await askPhotoPrompt(promptMessage);
-    if (wantsPhoto) {
-      const photoUris = await captureStatusPhotos();
-      if (photoUris.length > 0) {
-        return updateStatus(id, status, { photoUris });
-      }
-    }
-    return updateStatus(id, status);
-  }
-
+  // One bottom sheet: confirm + optional photos; photos survive a failed upload.
   async function markReceived(id) {
-    if (await confirmAction('Підтвердити отримання вантажу?')) {
-      await changeStatusWithOptionalPhoto(id, 'IN_PROGRESS', 'Бажаєте додати фото отриманого вантажу?');
-    }
+    const updated = await requestStatusChange(dialogTarget(id), 'IN_PROGRESS');
+    if (updated) setOrder(updated);
   }
 
   function showCompletionCelebration(orderLike) {
     setCompletionCelebration({
       id: orderLike?.id ?? Date.now(),
       earnings: getOrderCompletionEarnings(orderLike),
+      rateOrder: orderLike,
     });
   }
 
@@ -1495,6 +1513,7 @@ export default function OrderDetailScreen({ route, navigation }) {
     if (!orderLike?.id || !toUserId) return;
     navigation.navigate('RateUser', {
       orderId: orderLike.id,
+      orderNumber: orderDisplayNumber(orderLike),
       toUserId,
       targetName: target?.name,
       targetRole,
@@ -1502,19 +1521,17 @@ export default function OrderDetailScreen({ route, navigation }) {
   }
 
   async function markDelivered(orderOrId) {
-    const id = typeof orderOrId === 'object' ? orderOrId?.id : orderOrId;
-    if (await confirmAction('Підтвердити передачу вантажу?')) {
-      const updated = await changeStatusWithOptionalPhoto(id, 'DELIVERED', 'Бажаєте додати фото виданого вантажу?');
-      if (updated) {
-        showCompletionCelebration(updated || orderOrId);
-        openRateUser(updated || orderOrId, 'CUSTOMER');
-      }
+    const updated = await requestStatusChange(dialogTarget(orderOrId), 'DELIVERED');
+    if (updated) {
+      setOrder(updated);
+      // Rating opens after the driver closes the celebration, not underneath it.
+      showCompletionCelebration(updated);
     }
   }
 
   async function confirmDelivery(orderOrId) {
     const id = typeof orderOrId === 'object' ? orderOrId?.id : orderOrId;
-    if (await confirmAction('Підтвердити виконання замовлення?')) {
+    if (await confirmAction(confirmDeliveryDialog(dialogTarget(orderOrId)))) {
       const updated = await updateStatus(id, 'COMPLETED');
       if (updated) {
         openRateUser(updated || orderOrId, 'DRIVER');
@@ -1524,7 +1541,7 @@ export default function OrderDetailScreen({ route, navigation }) {
 
   async function moveOrderToHistory(orderOrId) {
     const id = typeof orderOrId === 'object' ? orderOrId?.id : orderOrId;
-    if (await confirmAction('Перемістити замовлення в історію?')) {
+    if (await confirmAction(moveToHistoryDialog(dialogTarget(orderOrId)))) {
       const updated = await updateStatus(id, 'COMPLETED');
       if (updated) {
         openRateUser(updated || orderOrId, 'DRIVER');
@@ -1556,136 +1573,220 @@ export default function OrderDetailScreen({ route, navigation }) {
     }
   }
 
-  function handleCancelConfirmedDriver() {
-    Alert.alert(
-      '\u0412\u0456\u0434\u043c\u043e\u0432\u0430 \u0432\u043e\u0434\u0456\u044f',
-      '\u0421\u043a\u0430\u0441\u0443\u0432\u0430\u0442\u0438 \u043f\u0456\u0434\u0442\u0432\u0435\u0440\u0434\u0436\u0435\u043d\u043d\u044f \u0446\u044c\u043e\u0433\u043e \u0432\u043e\u0434\u0456\u044f \u0456 \u0437\u043d\u043e\u0432\u0443 \u0432\u0456\u0434\u043f\u0440\u0430\u0432\u0438\u0442\u0438 \u0437\u0430\u043c\u043e\u0432\u043b\u0435\u043d\u043d\u044f \u0432 \u0430\u043a\u0442\u0438\u0432\u043d\u0438\u0439 \u043f\u043e\u0448\u0443\u043a?',
-      [
-        { text: '\u041d\u0456', style: 'cancel' },
-        {
-          text: '\u0422\u0430\u043a, \u0441\u043a\u0430\u0441\u0443\u0432\u0430\u0442\u0438',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              const updated = await cancelConfirmedDriver(order.id, token);
-              setOrder(updated);
-              if (useNewFlow) {
-                loadResponses();
-              }
-            } catch (err) {
-              Alert.alert(
-                '\u041f\u043e\u043c\u0438\u043b\u043a\u0430',
-                err?.message || '\u041d\u0435 \u0432\u0434\u0430\u043b\u043e\u0441\u044f \u0441\u043a\u0430\u0441\u0443\u0432\u0430\u0442\u0438 \u0432\u043e\u0434\u0456\u044f'
-              );
-            }
-          },
-        },
-      ]
-    );
+  async function handleCancelConfirmedDriver() {
+    if (!(await confirmDialog(cancelDriverDialog(order)))) return;
+    try {
+      const updated = await cancelConfirmedDriver(order.id, token);
+      setOrder(updated);
+      if (useNewFlow) {
+        loadResponses();
+      }
+    } catch (err) {
+      Alert.alert('Помилка', err?.message || 'Не вдалося скасувати водія');
+    }
   }
 
-  // ── Render: Response status badge ──
-  function renderResponseBadge() {
-    if (!useNewFlow || role !== 'DRIVER' || !myResponse || ['ACCEPTED', 'IN_PROGRESS', 'DELIVERED', 'COMPLETED'].includes(order.status)) return null;
-    const st = effectiveMyResponseStatus || myResponse.status;
-    if (st === 'DECLINED' || st === 'EXPIRED') return null;
-    const icon = responseStatusIconsSafe[st] || responseStatusIcons[st] || '';
-    const label = responseStatusLabelsDriver[st] || st;
-    const bgColor =
-      st === 'PENDING_CONFIRM' ? '#FEF3C7'
-      : st === 'DISCUSSING' ? '#FEF9C3'
-      : st === 'CONFIRMED' ? '#D1FAE5'
-      : '#ECFDF5';
+  // Порівняння цін, коли замовник запропонував іншу ціну водію.
+  function getCounterOfferPrices() {
+    const offered = Number(myResponse?.customerCounterPrice);
+    const ownCandidates = [myResponse?.finalPriceOffer, order?.finalPrice, order?.price].map(Number);
+    const own = ownCandidates.find((value) => Number.isFinite(value) && value > 0);
+    return {
+      offered: Number.isFinite(offered) && offered > 0 ? Math.round(offered) : null,
+      own: own ? Math.round(own) : null,
+    };
+  }
+
+  function renderCounterOfferCard() {
+    if (role !== 'DRIVER' || effectiveMyResponseStatus !== 'COUNTER_OFFERED') return null;
+    const { offered, own } = getCounterOfferPrices();
+    const diff = offered && own ? own - offered : 0;
     return (
-      <View style={[styles.responseBadge, { backgroundColor: bgColor }]}>
-        <Text style={styles.responseBadgeText}>{icon} {label}</Text>
+      <View style={styles.counterCard}>
+        <Text style={styles.counterCardTitle}>Замовник пропонує іншу ціну</Text>
+        <View style={styles.counterPricesRow}>
+          {own ? (
+            <View>
+              <Text style={styles.counterPriceLabel}>Ваша ціна</Text>
+              <Text style={styles.counterOwnPrice}>{formatMoneyUah(own)}</Text>
+            </View>
+          ) : <View />}
+          <View style={styles.counterOfferedCol}>
+            <Text style={styles.counterPriceLabel}>Ціна замовника</Text>
+            <Text style={styles.counterOfferedPrice}>{offered ? formatMoneyUah(offered) : '—'}</Text>
+          </View>
+        </View>
+        {diff !== 0 && (
+          <Text style={styles.counterDiff}>
+            {diff > 0
+              ? `На ${formatMoneyUah(diff)} менше, ніж ви просили`
+              : `На ${formatMoneyUah(-diff)} більше, ніж ви просили`}
+          </Text>
+        )}
       </View>
     );
   }
 
+  async function confirmRejectCounterOffer() {
+    if (await confirmDialog(rejectCounterOfferDialog(order))) {
+      handleDriverCounterDecision('reject');
+    }
+  }
+
+
   // ── Render: Post-call result screen ──
+  // Три однакові рядки-варіанти з поясненням усередині; головний варіант виділено.
+  const CALL_RESULT_OPTIONS = [
+    { key: 'agreed', title: 'Домовились', hint: 'Замовник отримає запит на підтвердження', primary: true },
+    { key: 'discussing', title: 'Ще обговорюємо', hint: 'Замовлення лишиться у вас в «На підтвердженні»' },
+    { key: 'declined', title: 'Не підходить', hint: 'Повернетесь до пошуку замовлень' },
+  ];
+
   function renderResultScreen() {
+    const route = `${order.pickupCity || order.pickupLocation} → ${order.dropoffCity || order.dropoffLocation}`;
+    const priceText = isCityOrder
+      ? formatCityOfferSummary(myResponse) || formatOrderPriceValue(order)
+      : formatResponseFinalPrice(myResponse);
     return (
       <View style={styles.resultOverlay}>
+        <Text style={styles.resultTitle} accessibilityRole="header">Як пройшла розмова?</Text>
+
         <View style={styles.resultCard}>
-          <Text style={styles.resultRouteText}>
-            {order.pickupCity || order.pickupLocation} → {order.dropoffCity || order.dropoffLocation}
-          </Text>
-          <Text style={styles.resultPriceText}>{isCityOrder ? formatCityOfferSummary(myResponse) || formatOrderPriceValue(order) : `Ваша пропозиція: ${formatResponseFinalPrice(myResponse) || "ще не надіслана"}`}</Text>
+          <Text style={styles.resultRouteText} numberOfLines={2}>{route}</Text>
+          <Text style={styles.resultPriceText}>{priceText || 'Пропозицію ще не надіслано'}</Text>
         </View>
 
-        <View style={styles.responseBadge}>
-          <Text style={styles.responseBadgeText}>📞 Дзвінок здійснений</Text>
-        </View>
+        {CALL_RESULT_OPTIONS.map((opt) => (
+          <TouchableOpacity
+            key={opt.key}
+            onPress={() => handleCallResult(opt.key)}
+            disabled={callResultLoading}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={`${opt.title}. ${opt.hint}`}
+            accessibilityState={{ disabled: callResultLoading }}
+            style={[
+              styles.resultOption,
+              opt.primary && styles.resultOptionPrimary,
+              callResultLoading && { opacity: 0.6 },
+            ]}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={styles.resultOptionTitle}>{opt.title}</Text>
+              <Text style={styles.resultOptionHint}>{opt.hint}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={opt.primary ? colors.green : colors.gray500} />
+          </TouchableOpacity>
+        ))}
 
-        <Text style={styles.resultTitle}>Який результат розмови?</Text>
-
-        <AppButton
-          title="Домовились, виконаю"
-          onPress={() => handleCallResult('agreed')}
-          variant="success"
-          style={styles.resultBtn}
-        />
-        <Text style={styles.resultHint}>Замовник отримає запит на підтвердження</Text>
-
-        <AppButton
-          title="Ще обговорюємо"
-          onPress={() => handleCallResult('discussing')}
-          color="#FBBF24"
-          style={styles.resultBtn}
-        />
-        <Text style={styles.resultHint}>Замовлення залишиться доступним</Text>
-
-        <AppButton
-          title="Не підходить"
-          onPress={() => handleCallResult('declined')}
-          color="#9CA3AF"
-          style={styles.resultBtn}
-        />
-        <Text style={styles.resultHint}>Ви повернетесь до пошуку</Text>
-
-        <TouchableOpacity onPress={() => setShowResultScreen(false)} style={{ marginTop: 16 }}>
-          <Text style={{ color: '#6B7280', textAlign: 'center' }}>Закрити</Text>
+        <TouchableOpacity
+          onPress={() => setShowResultScreen(false)}
+          style={styles.resultClose}
+          accessibilityRole="button"
+        >
+          <Text style={styles.resultCloseText}>Закрити</Text>
         </TouchableOpacity>
       </View>
     );
   }
 
   // ── Render: Actions (footer buttons) ──
+  function renderOwnOrderNotice() {
+    return (
+      <View style={styles.ownOrderNotice}>
+        <Ionicons name="information-circle-outline" size={20} color="#1D5FC4" />
+        <Text style={styles.ownOrderNoticeText}>
+          Це ваше замовлення. Відгукуватися на нього можуть інші водії.
+        </Text>
+      </View>
+    );
+  }
+
+  function renderTransitActions() {
+    const toPickup = order.status === 'ACCEPTED';
+    return (
+      <View key="transit" style={styles.transitActions}>
+        <AppButton
+          title={toPickup ? 'Вантаж отримано' : 'Вантаж доставлено'}
+          onPress={() => (toPickup ? markReceived(order.id) : markDelivered(order))}
+          style={styles.transitPrimary}
+        />
+        <View style={styles.transitRow}>
+          {contactPhone ? (
+            <AppButton
+              title="Подзвонити"
+              variant="secondary"
+              size="small"
+              fullWidth={false}
+              style={styles.transitSecondary}
+              accessibilityLabel="Подзвонити замовнику"
+              onPress={() => Linking.openURL(`tel:${contactPhone}`)}
+            />
+          ) : null}
+          <AppButton
+            title="Маршрут"
+            variant="secondary"
+            size="small"
+            fullWidth={false}
+            style={styles.transitSecondary}
+            accessibilityLabel={toPickup ? 'Маршрут до місця завантаження' : 'Маршрут до місця розвантаження'}
+            onPress={() =>
+              openLocationInMaps(
+                toPickup
+                  ? {
+                      address: order.pickupLocation || order.pickupAddress || pickupAddressDisplay,
+                      city: order.pickupCity,
+                      lat: order.pickupLat,
+                      lon: order.pickupLon,
+                    }
+                  : {
+                      address: order.dropoffLocation || order.dropoffAddress || dropoffAddressDisplay,
+                      city: order.dropoffCity,
+                      lat: order.dropoffLat,
+                      lon: order.dropoffLon,
+                    }
+              )
+            }
+          />
+        </View>
+      </View>
+    );
+  }
+
   function renderActions() {
-    if (role === 'DRIVER' && isOwnOrder) return <Text>Не можна відгукуватися на власне замовлення</Text>;
+    if (role === 'DRIVER' && isOwnOrder) return renderOwnOrderNotice();
     const buttons = [];
 
     if (useNewFlow && role === 'DRIVER') {
       // New response flow
       if (!myResponse && order.status === 'CREATED') {
         // Not yet responded
+        // Дві дії в один ряд, щоб панель не займала пів екрана.
         buttons.push(
-          <AppButton
-            key="respond"
-            title="Відгукнутися"
-            onPress={handleRespond}
-            variant="success"
-            disabled={respondLoading}
-            style={{ height: 56 }}
-            textStyle={{ fontSize: 18, fontWeight: '700' }}
-          />
-        );
-        if (FEATURE_FLAGS.SECONDARY_CTA) {
-          buttons.push(
+          <View key="respond-row" style={styles.respondRow}>
+            {FEATURE_FLAGS.SECONDARY_CTA && (
+              <AppButton
+                title="Підтвердити відразу"
+                onPress={handleRespondImmediate}
+                variant="secondary"
+                size="small"
+                fullWidth={false}
+                disabled={respondLoading}
+                style={styles.respondSecondary}
+                textStyle={{ fontSize: 14 }}
+              />
+            )}
             <AppButton
-              key="quick-confirm"
-              title="Підтвердити відразу"
-              onPress={handleRespondImmediate}
-              color="transparent"
+              title="Відгукнутися"
+              onPress={handleRespond}
+              variant="success"
+              size="small"
+              fullWidth={false}
               disabled={respondLoading}
-              style={{ height: 40, borderWidth: 1, borderColor: colors.green, marginTop: 4 }}
-              textStyle={{ color: colors.green, fontSize: 14, fontWeight: '500' }}
+              style={styles.respondPrimary}
+              textStyle={{ fontSize: 16, fontWeight: '700' }}
             />
-          );
-        }
-        buttons.push(
-          <Text key="hint" style={styles.ctaHint}>Ви зможете зв'язатися із замовником</Text>
+          </View>
         );
         return buttons;
       }
@@ -1700,13 +1801,11 @@ export default function OrderDetailScreen({ route, navigation }) {
               title="Подзвонити замовнику"
               onPress={handleCall}
               variant="success"
-              style={{ height: 56 }}
-              textStyle={{ fontSize: 18, fontWeight: '700' }}
             />
           );
           buttons.push(
-            <TouchableOpacity key="already-called" onPress={() => setShowResultScreen(true)} style={{ marginTop: 8, alignItems: 'center' }}>
-              <Text style={{ color: colors.green, fontSize: 15 }}>Я вже зателефонував</Text>
+            <TouchableOpacity key="already-called" onPress={() => setShowResultScreen(true)} style={{ marginTop: 4, alignItems: 'center', paddingVertical: 10 }} accessibilityRole="button">
+              <Text style={{ color: colors.green, fontSize: 15, fontWeight: '600' }}>Вказати результат дзвінка</Text>
             </TouchableOpacity>
           );
           return buttons;
@@ -1719,7 +1818,6 @@ export default function OrderDetailScreen({ route, navigation }) {
               title="Вказати результат розмови"
               onPress={() => setShowResultScreen(true)}
               variant="success"
-              style={{ height: 56 }}
             />
           );
           return buttons;
@@ -1734,7 +1832,7 @@ export default function OrderDetailScreen({ route, navigation }) {
                 <Text style={styles.pendingInfoTitle}>Очікується рішення замовника</Text>
                 {mins !== null && mins > 0 && (
                   <Text style={styles.pendingInfoTimer}>
-                    {String(Math.floor(mins)).padStart(2, '0')} хв залишилось
+                    Залишилось {Math.floor(mins)} хв
                   </Text>
                 )}
                 <Text style={styles.pendingInfoSub}>Замовник має підтвердити протягом 30 хвилин</Text>
@@ -1746,50 +1844,38 @@ export default function OrderDetailScreen({ route, navigation }) {
               key="cancel-request"
               title="Скасувати запит"
               onPress={handleWithdraw}
-              color="transparent"
-              style={{ height: 44, borderWidth: 1, borderColor: '#EF4444' }}
-              textStyle={{ color: '#EF4444', fontSize: 15 }}
+              variant="dangerOutline"
+              size="small"
             />
           );
           return buttons;
         }
 
         if (rs === 'COUNTER_OFFERED') {
-          const offered = Number(myResponse?.customerCounterPrice);
+          const { offered } = getCounterOfferPrices();
           buttons.push(
-            <View key="counter-offer-info" style={styles.pendingInfoBox}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.pendingInfoTitle}>Замовник запропонував іншу ціну</Text>
-                {Number.isFinite(offered) && offered > 0 && (
-                  <Text style={styles.pendingInfoTimer}>{Math.round(offered)} грн</Text>
-                )}
-                <Text style={styles.pendingInfoSub}>Погодьтесь або відхиліть замовлення</Text>
-              </View>
-            </View>
-          );
-          buttons.push(
-            <View key="counter-offer-actions" style={styles.actionRow}>
-              <AppButton
-                title="Погодитись"
-                onPress={() => handleDriverCounterDecision('accept')}
-                style={styles.smallBtn}
-              />
-              <AppButton
-                title="Відхилити"
-                onPress={() => handleDriverCounterDecision('reject')}
-                variant="danger"
-                style={styles.smallBtn}
-              />
-            </View>
+            <AppButton
+              key="counter-offer-accept"
+              title={offered ? `Погодитись на ${formatMoneyUah(offered)}` : 'Погодитись'}
+              onPress={() => handleDriverCounterDecision('accept')}
+            />
           );
           buttons.push(
             <AppButton
               key="counter-offer-propose"
               title="Запропонувати свою ціну"
+              variant="secondary"
               onPress={() => openCounterOfferModal(myResponse)}
-              color="transparent"
-              style={{ height: 44, borderWidth: 1, borderColor: colors.green, marginTop: 8 }}
-              textStyle={{ color: colors.green, fontSize: 15 }}
+            />
+          );
+          buttons.push(
+            <AppButton
+              key="counter-offer-reject"
+              title="Відмовитися від замовлення"
+              variant="text"
+              size="small"
+              textStyle={{ color: colors.danger }}
+              onPress={confirmRejectCounterOffer}
             />
           );
           return buttons;
@@ -1799,15 +1885,13 @@ export default function OrderDetailScreen({ route, navigation }) {
           const minsLeft = formatMinutesLeft(myResponse.expiresAt);
           buttons.push(
             <View key="discussing-info" style={styles.discussingInfoBox}>
-              <Text style={{ fontSize: 16, fontWeight: '600', color: '#92400E' }}>
-                🟡 Ведеться обговорення
-              </Text>
+              <StatusChip label="Обговорення" tone="action" />
               {minsLeft !== null && minsLeft > 0 && (
                 <Text style={{ fontSize: 13, color: '#92400E', marginTop: 4 }}>
-                  Залишилось ~{minsLeft} хв
+                  Залишилось {minsLeft} хв
                 </Text>
               )}
-              <Text style={{ fontSize: 13, color: '#6B7280', marginTop: 4 }}>
+              <Text style={styles.statusHint}>
                 Ви можете продовжити пошук інших замовлень
               </Text>
             </View>
@@ -1818,7 +1902,6 @@ export default function OrderDetailScreen({ route, navigation }) {
               title="Подзвонити ще раз"
               onPress={handleReCall}
               variant="success"
-              style={{ height: 48 }}
             />
           );
           buttons.push(
@@ -1826,25 +1909,21 @@ export default function OrderDetailScreen({ route, navigation }) {
               key="agree-discussing"
               title="Домовились, виконаю"
               onPress={handleAgreeFromDiscussing}
-              color="transparent"
-              style={{ height: 44, borderWidth: 1, borderColor: colors.green }}
-              textStyle={{ color: colors.green, fontSize: 15 }}
+              variant="secondary"
+              size="small"
             />
           );
           return buttons;
         }
       }
 
-      // Execution flow (after ACCEPTED)
-      if (effectiveMyResponseStatus === 'CONFIRMED' && order.status === 'ACCEPTED') {
-        buttons.push(
-          <AppButton key="received" title="Отримав вантаж" onPress={() => markReceived(order.id)} />
-        );
-      }
-      if (effectiveMyResponseStatus === 'CONFIRMED' && order.status === 'IN_PROGRESS') {
-        buttons.push(
-          <AppButton key="delivered" title="Віддав вантаж" onPress={() => markDelivered(order)} />
-        );
+      // Execution flow (after ACCEPTED): one big status button, then call and route
+      // as equal secondary buttons, so the driver can use them one-handed.
+      if (
+        effectiveMyResponseStatus === 'CONFIRMED' &&
+        (order.status === 'ACCEPTED' || order.status === 'IN_PROGRESS')
+      ) {
+        buttons.push(renderTransitActions());
       }
     } else if (!useNewFlow && role === 'DRIVER') {
       // Legacy flow
@@ -1879,9 +1958,9 @@ export default function OrderDetailScreen({ route, navigation }) {
         buttons.push(
           <AppButton
             key="driver-refusal"
-            title={statusLabels.DRIVER_REFUSAL}
+            title="Відмовитися від водія"
             onPress={handleCancelConfirmedDriver}
-            variant="danger"
+            variant="dangerOutline"
           />
         );
       } else if (order.status === 'DELIVERED') {
@@ -1894,7 +1973,7 @@ export default function OrderDetailScreen({ route, navigation }) {
             key="move-to-history"
             title={MOVE_TO_HISTORY_TITLE}
             onPress={() => moveOrderToHistory(order)}
-            color="#6B7280"
+            variant="secondary"
           />
         );
       } else if (order.status === 'IN_PROGRESS') {
@@ -1922,7 +2001,7 @@ export default function OrderDetailScreen({ route, navigation }) {
   }
 
   function renderCityDriverActions() {
-    if (role === 'DRIVER' && isOwnOrder) return <Text>Не можна відгукуватися на власне замовлення</Text>;
+    if (role === 'DRIVER' && isOwnOrder) return renderOwnOrderNotice();
     const buttons = [];
 
     if (!myResponse && order.status === 'CREATED') {
@@ -1932,10 +2011,19 @@ export default function OrderDetailScreen({ route, navigation }) {
             style={styles.cityOfferToggle}
             activeOpacity={0.85}
             onPress={() => setCityOfferExpanded((prev) => !prev)}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: cityOfferExpanded }}
           >
-            <Text style={styles.cityOfferToggleTitle}>Дані для пропозиції</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cityOfferToggleTitle}>Ваша пропозиція</Text>
+              {!cityOfferExpanded && cityOfferValid ? (
+                <Text style={styles.cityOfferSummaryLine}>
+                  {formatMoneyUah(cityHourlyRate)}/год · мін {cityMinHours} год · {CITY_ARRIVAL_ETA_LABELS[cityArrivalEta] || ''}
+                </Text>
+              ) : null}
+            </View>
             <Ionicons
-              name={cityOfferExpanded ? 'chevron-down' : 'chevron-up'}
+              name={cityOfferExpanded ? 'chevron-up' : 'chevron-down'}
               size={20}
               color="#1E3A8A"
             />
@@ -1969,6 +2057,8 @@ export default function OrderDetailScreen({ route, navigation }) {
                       cityArrivalEta === eta.value && styles.cityEtaChipActive,
                     ]}
                     onPress={() => setCityArrivalEta(eta.value)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: cityArrivalEta === eta.value }}
                   >
                     <Text
                       style={[
@@ -1982,7 +2072,9 @@ export default function OrderDetailScreen({ route, navigation }) {
                 ))}
               </View>
               {cityOfferTotalPreview !== null && (
-                <Text style={styles.cityOfferTotalText}>Разом: {cityOfferTotalPreview} грн</Text>
+                <Text style={styles.cityOfferTotalText}>
+                  Разом від {formatMoneyUah(cityOfferTotalPreview)} · {cityMinHours} год × {formatMoneyUah(cityHourlyRate)}
+                </Text>
               )}
             </>
           )}
@@ -1994,13 +2086,15 @@ export default function OrderDetailScreen({ route, navigation }) {
           title="Запропонувати ціну"
           onPress={handleRespond}
           variant="success"
-          disabled={respondLoading}
-          style={{ height: 56 }}
-          textStyle={{ fontSize: 18, fontWeight: '700' }}
+          disabled={respondLoading || !cityOfferValid}
         />
       );
       buttons.push(
-        <Text key="city-hint" style={styles.ctaHint}>Замовник отримає офер і підтвердить у застосунку</Text>
+        <Text key="city-hint" style={styles.ctaHint}>
+          {cityOfferValid
+            ? 'Замовник отримає вашу пропозицію і підтвердить її в застосунку'
+            : 'Вкажіть ставку й мінімум годин, щоб надіслати пропозицію'}
+        </Text>
       );
       return buttons;
     }
@@ -2014,7 +2108,7 @@ export default function OrderDetailScreen({ route, navigation }) {
             <Text style={styles.pendingInfoTitle}>Очікується рішення замовника</Text>
             {mins !== null && mins > 0 && (
               <Text style={styles.pendingInfoTimer}>
-                {String(Math.floor(mins)).padStart(2, '0')} хв залишилось
+                Залишилось {Math.floor(mins)} хв
               </Text>
             )}
           </View>
@@ -2025,25 +2119,18 @@ export default function OrderDetailScreen({ route, navigation }) {
           key="cancel-request-city"
           title="Скасувати запит"
           onPress={handleWithdraw}
-          color="transparent"
-          style={{ height: 44, borderWidth: 1, borderColor: '#EF4444' }}
-          textStyle={{ color: '#EF4444', fontSize: 15 }}
+          variant="dangerOutline"
+          size="small"
         />
       );
       return buttons;
     }
 
-    if (effectiveMyResponseStatus === 'CONFIRMED' && order.status === 'ACCEPTED') {
-      buttons.push(
-        <AppButton key="received-city" title="Отримав вантаж" onPress={() => markReceived(order.id)} />
-      );
-      return buttons;
-    }
-
-    if (effectiveMyResponseStatus === 'CONFIRMED' && order.status === 'IN_PROGRESS') {
-      buttons.push(
-        <AppButton key="delivered-city" title="Віддав вантаж" onPress={() => markDelivered(order)} />
-      );
+    if (
+      effectiveMyResponseStatus === 'CONFIRMED' &&
+      (order.status === 'ACCEPTED' || order.status === 'IN_PROGRESS')
+    ) {
+      buttons.push(renderTransitActions());
       return buttons;
     }
 
@@ -2069,88 +2156,142 @@ export default function OrderDetailScreen({ route, navigation }) {
     );
     if (!activeResponses.length) return null;
 
+    // Число для порівняння: зустрічна ціна замовника, інакше ціна водія (для міських — сума за мінімум).
+    const valueOf = (resp) => {
+      const raw = !isCityOrder && resp.status === 'COUNTER_OFFERED' && Number(resp.customerCounterPrice) > 0
+        ? resp.customerCounterPrice
+        : isCityOrder ? Number(resp.hourlyRate) * Number(resp.minHours) : resp.finalPriceOffer;
+      const n = Number(raw);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    };
+    const sorted = [...activeResponses].sort((a, b) => (valueOf(a) ?? Infinity) - (valueOf(b) ?? Infinity));
+    const values = sorted.map(valueOf).filter((v) => v !== null);
+    const cheapest = sorted.length > 1 && values.length > 1 && Math.min(...values) < Math.max(...values)
+      ? Math.min(...values)
+      : null;
+
     return (
       <View style={styles.responsesCard}>
-        <Text style={styles.responsesTitle}>
-          Зацікавлені водії ({activeResponses.length})
+        <View style={styles.responsesHead}>
+          <Text style={styles.responsesTitle}>Пропозиції водіїв</Text>
+          <View style={styles.responsesCount}><Text style={styles.responsesCountText}>{activeResponses.length}</Text></View>
+        </View>
+        <Text style={styles.responsesSubtitle}>
+          {activeResponses.length > 1 ? 'Порівняйте пропозиції й оберіть водія' : 'Оберіть водія або запропонуйте свою ціну'}
         </Text>
-        {activeResponses.map((resp) => {
-          const counterOfferText =
-            resp.status === 'COUNTER_OFFERED' && Number.isFinite(Number(resp.customerCounterPrice)) && Number(resp.customerCounterPrice) > 0
-              ? `${Math.round(Number(resp.customerCounterPrice))} грн`
-              : null;
-          const offerText = isCityOrder ? null : (counterOfferText || formatResponseFinalPrice(resp));
+        {sorted.map((resp, index) => {
+          const value = valueOf(resp);
+          const isCheapest = cheapest !== null && value === cheapest;
+          const waiting = !isCityOrder && resp.status === 'COUNTER_OFFERED';
           const canSelect = ['RESPONDED', 'CALL_MADE', 'PENDING_CONFIRM', 'DISCUSSING'].includes(resp.status);
+          const primary = index === 0 && canSelect;
+          const statusText = resp.status && resp.status !== 'RESPONDED' && !waiting
+            ? responseStatusLabelsCustomer[resp.status] || resp.status
+            : null;
+          const driverPrice = formatResponseFinalPrice(resp);
+          const initials = String(resp.driverName || 'Водій')
+            .split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase();
 
           return (
-            <View key={resp.id} style={styles.responseItem}>
+            <View key={resp.id} style={[styles.responseItem, index === 0 && styles.responseItemFirst, waiting && styles.responseItemWaiting]}>
               <View style={styles.responseDriverRow}>
                 <TouchableOpacity
-                  style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}
+                  style={styles.responseDriverInfo}
                   onPress={() => resp.driver && navigation.navigate('DriverProfile', { driver: resp.driver })}
                   activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Профіль водія ${resp.driverName || ''}`}
                 >
-                  <Ionicons name='person-circle' size={36} color={colors.green} />
-                  <View style={{ marginLeft: 8, flex: 1 }}>
-                    <Text style={{ fontWeight: '600' }}>{resp.driverName || 'Водій'}</Text>
+                  <View style={styles.responseAvatar}><Text style={styles.responseAvatarText}>{initials}</Text></View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.responseDriverName} numberOfLines={1}>{resp.driverName || 'Водій'}</Text>
                     <RatingSummary
-                      label="Рейтинг"
                       rating={resp.driverRating}
+                      ratingCount={resp.driverRatingCount ?? resp.driver?.ratingCount}
                       completedOrders={resp.driverCompletedOrders ?? resp.driver?.completedOrders}
                       style={styles.responseRatingSummary}
                     />
-                    {false && resp.driverRating && (
-                      <Text style={{ fontSize: 13, color: '#6B7280' }}>
-                        Рейтинг: {resp.driverRating.toFixed(1)}
-                      </Text>
-                    )}
-                    <Text style={{ fontSize: 12, color: '#9CA3AF' }}>
-                      {(responseStatusIconsSafe[resp.status] || responseStatusIcons[resp.status] || '')} {responseStatusLabelsCustomer[resp.status] || resp.status}
-                    </Text>
-                    {offerText && <Text style={styles.responseOfferText}>Фінальна ціна: {offerText}</Text>}
-                    {isCityOrder && formatCityOfferSummary(resp) && (
-                      <Text style={styles.cityOfferSummary}>{formatCityOfferSummary(resp)}</Text>
-                    )}
+                    {statusText && <Text style={styles.responseStatusBadge}>{statusText}</Text>}
                   </View>
                 </TouchableOpacity>
-                {resp.driverPhone && (
-                  <TouchableOpacity onPress={() => Linking.openURL(`tel:${resp.driverPhone}`)}>
-                    <Ionicons name='call' size={24} color={colors.green} />
-                  </TouchableOpacity>
-                )}
+                <View style={styles.responsePriceCol}>
+                  {isCityOrder ? (
+                    value ? <Text style={styles.responsePrice}>від {formatMoneyUah(value)}</Text> : null
+                  ) : waiting ? (
+                    <>
+                      {driverPrice && <Text style={styles.responsePriceOld}>{driverPrice}</Text>}
+                      <Text style={styles.responsePrice}>{formatMoneyUah(resp.customerCounterPrice)}</Text>
+                    </>
+                  ) : (
+                    <Text style={styles.responsePrice}>{driverPrice || 'Договірна'}</Text>
+                  )}
+                  {isCheapest && <Text style={styles.cheapestBadge}>Найдешевше</Text>}
+                </View>
               </View>
 
-              {!isCityOrder && canSelect && (
-                <TouchableOpacity
-                  style={styles.counterOfferButton}
-                  onPress={() => openCounterOfferModal(resp)}
-                  activeOpacity={0.8}
-                >
-                  <Ionicons name="pricetag-outline" size={18} color={colors.green} />
-                  <Text style={styles.counterOfferButtonText}>Запропонувати іншу ціну</Text>
-                </TouchableOpacity>
+              {isCityOrder && formatCityOfferSummary(resp) && (
+                <Text style={styles.cityOfferSummary}>{formatCityOfferSummary(resp)}</Text>
               )}
 
-              {canSelect && (
-                <View style={styles.actionRow}>
-                  <AppButton
-                    title='Обрати водія'
-                    onPress={() => (isCityOrder ? handleConfirmResponse(resp.id) : promptConfirmWithPrice(resp))}
-                    style={styles.smallBtn}
-                  />
-                  <AppButton
-                    title='Відхилити'
-                    onPress={() => handleRejectResponse(resp.id)}
-                    variant='danger'
-                    style={styles.smallBtn}
-                  />
+              {waiting && (
+                <View style={styles.counterPendingBox}>
+                  <Ionicons name="time-outline" size={16} color="#8A5200" />
+                  <Text style={styles.counterPendingText}>Ви запропонували іншу ціну. Чекаємо рішення водія.</Text>
                 </View>
               )}
 
-              {!isCityOrder && resp.status === 'COUNTER_OFFERED' && (
-                <Text style={styles.counterPendingText}>
-                  Ви надіслали контрпропозицію. Очікується рішення водія.
-                </Text>
+              {canSelect && (
+                <>
+                  {/* Equal-width row: secondary action on the left, "Обрати" on the right. */}
+                  <View style={styles.responseActions}>
+                    {isCityOrder ? (
+                      <AppButton
+                        title="Відхилити"
+                        onPress={() => promptRejectResponse(resp)}
+                        variant="dangerOutline"
+                        size="small"
+                        fullWidth={false}
+                        style={styles.responseActionButton}
+                      />
+                    ) : (
+                      <AppButton
+                        title="Інша ціна"
+                        onPress={() => openCounterOfferModal(resp)}
+                        variant="secondary"
+                        size="small"
+                        fullWidth={false}
+                        style={styles.responseActionButton}
+                      />
+                    )}
+                    <AppButton
+                      title="Обрати"
+                      onPress={() => promptConfirmWithPrice(resp)}
+                      variant={primary ? 'success' : 'secondary'}
+                      size="small"
+                      fullWidth={false}
+                      style={styles.responseActionButton}
+                    />
+                    {resp.driverPhone && (
+                      <TouchableOpacity
+                        onPress={() => Linking.openURL(`tel:${resp.driverPhone}`)}
+                        style={styles.responseCall}
+                        accessibilityRole="button"
+                        accessibilityLabel="Подзвонити водію"
+                      >
+                        <Ionicons name="call-outline" size={20} color={colors.green} />
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  {!isCityOrder && (
+                    <TouchableOpacity
+                      onPress={() => promptRejectResponse(resp)}
+                      style={styles.responseRejectLink}
+                      accessibilityRole="button"
+                    >
+                      <Text style={[styles.responseLinkText, { color: colors.danger }]}>Відхилити пропозицію</Text>
+                    </TouchableOpacity>
+                  )}
+                </>
               )}
             </View>
           );
@@ -2180,9 +2321,39 @@ export default function OrderDetailScreen({ route, navigation }) {
   }
 
   if (!order) {
+    const retryOrderLoad = async () => {
+      setOrderRetrying(true);
+      try {
+        await refreshOrderState();
+      } finally {
+        setOrderRetrying(false);
+      }
+    };
     return (
       <SafeAreaView style={styles.container}>
-        <ActivityIndicator size="large" color={colors.green} />
+        <View style={styles.appBar}>
+          <TouchableOpacity
+            onPress={() => navigation.goBack()}
+            style={styles.iconButton}
+            accessibilityRole="button"
+            accessibilityLabel="Назад"
+          >
+            <Ionicons name="arrow-back" size={24} color="#111827" />
+          </TouchableOpacity>
+          <Text style={styles.title}>Замовлення</Text>
+          <View style={{ width: 44 }} />
+        </View>
+        {orderLoadError ? (
+          <LoadErrorNotice
+            variant="card"
+            title="Не вдалося завантажити замовлення"
+            message={orderLoadError}
+            onRetry={retryOrderLoad}
+            retrying={orderRetrying}
+          />
+        ) : (
+          <ActivityIndicator size="large" color={colors.green} />
+        )}
       </SafeAreaView>
     );
   }
@@ -2199,6 +2370,8 @@ export default function OrderDetailScreen({ route, navigation }) {
   }
 
   const actions = renderActionsV2();
+  // До відгуку водій спершу вказує ціну, тож поле стоїть над кнопками.
+  const priceBeforeActions = role === 'DRIVER' && !isCityOrder && order.status === 'CREATED' && !myResponse;
   const openedFromDateReminder = Boolean(notificationReminderStep);
   const orderDateOutdated = isOrderDateOutdated(order);
   const showDateUpdateHint =
@@ -2224,6 +2397,23 @@ export default function OrderDetailScreen({ route, navigation }) {
     role === 'CUSTOMER'
       ? 'Ваша оцінка водію'
       : 'Ваша оцінка замовнику';
+  const statusView = getOrderStatusView(
+    { ...order, myResponseStatus: effectiveMyResponseStatus || order.myResponseStatus },
+    role,
+    new Date(nowMs)
+  );
+  const orderFacts = buildOrderFacts(order, cargoVolumeDisplay);
+  const hasStageProgress = getOrderStageIndex(order.status) > 0;
+  const stageHeadline = getStageHeadline(order.status, role);
+  const stageSince = formatStageSince(order);
+  const assignedDriverName =
+    assignedDriver?.name || assignedDriver?.driverProfile?.fullName || 'Водій';
+  const assignedDriverCar = [
+    assignedDriver?.driverProfile?.carMake,
+    assignedDriver?.driverProfile?.carModel,
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
     <Screen disableKeyboardAvoiding>
@@ -2238,19 +2428,20 @@ export default function OrderDetailScreen({ route, navigation }) {
         </View>
       )}
 
-      <ScrollView contentContainerStyle={[styles.scrollContent, { paddingBottom: actionHeight + 24 }]}>
+      <ScrollView contentContainerStyle={[styles.scrollContent, { paddingBottom: actionHeight + actionAreaBottom + 16 }]}>
 
       <View style={styles.appBar}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.iconButton}>
+        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Назад">
           <Ionicons name="arrow-back" size={24} color="#111827" />
         </TouchableOpacity>
-        <Text style={styles.title}>Замовлення № {order.id}</Text>
-        {role === 'CUSTOMER' && !order.driverId ? (
+        <Text style={styles.title}>Замовлення № {orderDisplayNumber(order)}</Text>
+        {/* Same rule as the orders list: only a new order without a driver can be edited or deleted. */}
+        {role === 'CUSTOMER' && !order.driverId && order.status === 'CREATED' ? (
           <View style={styles.appActions}>
-            <TouchableOpacity onPress={edit} style={styles.iconButton}>
+            <TouchableOpacity onPress={edit} style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Редагувати замовлення">
               <Ionicons name="pencil" size={20} color={colors.green} />
             </TouchableOpacity>
-            <TouchableOpacity onPress={confirmDelete} style={styles.iconButton}>
+            <TouchableOpacity onPress={confirmDelete} style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Видалити замовлення">
               <Ionicons name="trash" size={20} color={colors.red} />
             </TouchableOpacity>
           </View>
@@ -2260,25 +2451,28 @@ export default function OrderDetailScreen({ route, navigation }) {
       </View>
 
       <View style={styles.statusCard}>
-        <Text style={styles.statusDate}>
-          {formatDateTimeLocal(order.createdAt)}
-        </Text>
-        <View style={styles.statusRowCard}>
-          <View style={[styles.statusDot, { backgroundColor: statusColor(order.status) }]} />
-          <Text style={[styles.statusValue, { color: statusColor(order.status) }]}>
-            {statusLabels[order.status] || order.status}
-          </Text>
-        </View>
+        {hasStageProgress ? (
+          <>
+            <View style={styles.stageHeaderRow}>
+              <Text style={styles.stageHeadline}>{stageHeadline || statusView.label}</Text>
+              {stageSince ? <Text style={styles.statusDate}>з {stageSince}</Text> : null}
+            </View>
+            <OrderStageProgress status={order.status} style={styles.stageProgress} />
+          </>
+        ) : (
+          <View style={styles.stageHeaderRow}>
+            <StatusChip label={statusView.label} tone={statusView.tone} />
+            <Text style={styles.statusDate}>
+              створено {formatDateTimeLocal(order.createdAt)}
+            </Text>
+          </View>
+        )}
         {useNewFlow && role === 'CUSTOMER' && order.status === 'CREATED' && (
           <Text style={{ fontSize: 13, color: '#6B7280', marginTop: 4 }}>
             {(() => {
               const interested = responses.filter((r) => !['DECLINED', 'EXPIRED', 'REJECTED'].includes(r.status)).length;
               if (interested === 0) return 'Очікуємо відгуки водіїв';
-              const lastTwo = interested % 100;
-              const last = interested % 10;
-              const one = last === 1 && lastTwo !== 11;
-              const few = last >= 2 && last <= 4 && (lastTwo < 12 || lastTwo > 14);
-              return `${interested} ${one ? 'водій зацікавлений' : few ? 'водії зацікавлені' : 'водіїв зацікавлені'}`;
+              return interestedDriversText(interested);
             })()}
           </Text>
         )}
@@ -2302,7 +2496,7 @@ export default function OrderDetailScreen({ route, navigation }) {
         </View>
       )}
 
-      {renderResponseBadge()}
+      {renderCounterOfferCard()}
 
       {role === 'DRIVER' && order.customer && !(showContact && contactPhone) && (
         <View style={styles.driverCard}>
@@ -2312,7 +2506,9 @@ export default function OrderDetailScreen({ route, navigation }) {
               <Text style={{ fontWeight: '700' }}>{order.customer.name || 'Замовник'}</Text>
               <RatingSummary
                 label="Рейтинг замовника"
+                subject="CUSTOMER"
                 rating={customerRating}
+                ratingCount={order?.customer?.ratingCount ?? order?.customerRatingCount}
                 completedOrders={order?.customer?.completedOrders ?? order?.customerCompletedOrders}
               />
               {false && Number.isFinite(customerRating) && customerRating > 0 && (
@@ -2333,7 +2529,9 @@ export default function OrderDetailScreen({ route, navigation }) {
               <Text>{contactName || 'Замовник'}</Text>
               <RatingSummary
                 label="Рейтинг замовника"
+                subject="CUSTOMER"
                 rating={customerRating}
+                ratingCount={order?.customer?.ratingCount ?? order?.customerRatingCount}
                 completedOrders={order?.customer?.completedOrders ?? order?.customerCompletedOrders}
               />
               {false && Number.isFinite(customerRating) && customerRating > 0 && (
@@ -2342,7 +2540,12 @@ export default function OrderDetailScreen({ route, navigation }) {
                 </Text>
               )}
             </View>
-            <TouchableOpacity onPress={useNewFlow ? handleCall : () => Linking.openURL(`tel:${contactPhone}`)}>
+            <TouchableOpacity
+              onPress={useNewFlow ? handleCall : () => Linking.openURL(`tel:${contactPhone}`)}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              accessibilityRole="button"
+              accessibilityLabel="Подзвонити замовнику"
+            >
               <Ionicons name="call" size={28} color={colors.green} />
             </TouchableOpacity>
           </View>
@@ -2356,24 +2559,29 @@ export default function OrderDetailScreen({ route, navigation }) {
               style={{ marginRight: 12 }}
               onPress={openDriverProfile}
               activeOpacity={0.8}
+              accessibilityLabel="Профіль водія"
             >
               <AccountAvatar account={assignedDriver} photoUri={driverPhotoUri} size={48} />
             </TouchableOpacity>
-            <View style={{ flex: 1 }}>
-              <Text>{assignedDriver.name}</Text>
+            <TouchableOpacity style={{ flex: 1 }} onPress={openDriverProfile} activeOpacity={0.8}>
+              <Text style={styles.personName}>{assignedDriverName}</Text>
               <RatingSummary
-                label="Рейтинг"
                 rating={assignedDriver.rating}
+                ratingCount={assignedDriver.ratingCount}
                 completedOrders={assignedDriver.completedOrders}
               />
-              {false && assignedDriver.rating && (
-                <Text>Рейтинг: {assignedDriver.rating.toFixed(1)}</Text>
-              )}
-            </View>
+              {assignedDriverCar ? (
+                <Text style={styles.personMeta}>{assignedDriverCar}</Text>
+              ) : null}
+            </TouchableOpacity>
             {assignedDriver.phone && (
-              <TouchableOpacity onPress={() => Linking.openURL(`tel:${assignedDriver.phone}`)}>
-                <Ionicons name="call" size={28} color={colors.green} />
-              </TouchableOpacity>
+              <AppButton
+                title="Дзвінок"
+                variant="secondary"
+                size="small"
+                fullWidth={false}
+                onPress={() => Linking.openURL(`tel:${assignedDriver.phone}`)}
+              />
             )}
           </View>
         </View>
@@ -2384,96 +2592,75 @@ export default function OrderDetailScreen({ route, navigation }) {
 
       {renderCustomerResponses()}
 
-      {role !== 'DRIVER' && formattedHistory.length > 0 && (
-        <StatusTimeline history={formattedHistory} />
-      )}
 
       <View style={styles.detailsCard}>
 
-      <View style={styles.row}>
-        <Ionicons name="pin-outline" size={20} color={colors.orange} style={styles.rowIcon} />
-        <View style={styles.rowText}>
-          <Text style={styles.label}>Звідки:</Text>
-          <Text style={styles.value}>{pickupAddressDisplay}</Text>
+      <View style={styles.routeBlock}>
+        <View style={styles.routePoint}>
+          <View style={[styles.routeDot, styles.routeDotFrom]} />
+          <View style={styles.rowText}>
+            <Text style={styles.routeLabel}>Звідки</Text>
+            <Text style={styles.routeValue}>{pickupAddressDisplay}</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.mapIconBtn}
+            onPress={() =>
+              openLocationInMaps({
+                address: order.pickupLocation || order.pickupAddress || pickupAddressDisplay,
+                city: order.pickupCity,
+                lat: order.pickupLat,
+                lon: order.pickupLon,
+              })
+            }
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityLabel="Відкрити адресу завантаження на мапі"
+          >
+            <Ionicons name="navigate-circle-outline" size={26} color={colors.green} />
+          </TouchableOpacity>
         </View>
-        <TouchableOpacity
-          style={styles.mapIconBtn}
-          onPress={() =>
-            openLocationInMaps({
-              address: order.pickupLocation || order.pickupAddress || pickupAddressDisplay,
-              city: order.pickupCity,
-              lat: order.pickupLat,
-              lon: order.pickupLon,
-            })
-          }
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Ionicons name="navigate-outline" size={20} color={colors.orange} />
-        </TouchableOpacity>
+        <View style={styles.routeConnector} />
+        <View style={styles.routePoint}>
+          <View style={[styles.routeDot, styles.routeDotTo]} />
+          <View style={styles.rowText}>
+            <Text style={styles.routeLabel}>Куди</Text>
+            <Text style={styles.routeValue}>{dropoffAddressDisplay}</Text>
+          </View>
+          <TouchableOpacity
+            style={styles.mapIconBtn}
+            onPress={() =>
+              openLocationInMaps({
+                address: order.dropoffLocation || order.dropoffAddress || dropoffAddressDisplay,
+                city: order.dropoffCity,
+                lat: order.dropoffLat,
+                lon: order.dropoffLon,
+              })
+            }
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityLabel="Відкрити адресу розвантаження на мапі"
+          >
+            <Ionicons name="navigate-circle-outline" size={26} color={colors.orange} />
+          </TouchableOpacity>
+        </View>
       </View>
 
-      <View style={styles.row}>
-        <Ionicons name="flag-outline" size={20} color={colors.green} style={styles.rowIcon} />
-        <View style={styles.rowText}>
-          <Text style={styles.label}>Куди:</Text>
-          <Text style={styles.value}>{dropoffAddressDisplay}</Text>
-        </View>
-        <TouchableOpacity
-          style={styles.mapIconBtn}
-          onPress={() =>
-            openLocationInMaps({
-              address: order.dropoffLocation || order.dropoffAddress || dropoffAddressDisplay,
-              city: order.dropoffCity,
-              lat: order.dropoffLat,
-              lon: order.dropoffLon,
-            })
-          }
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Ionicons name="navigate-outline" size={20} color={colors.green} />
-        </TouchableOpacity>
+      <View style={styles.factsGrid}>
+        {orderFacts.map((fact) => (
+          <View key={fact.key} style={styles.factCell}>
+            <Text style={styles.factLabel}>{fact.label}</Text>
+            <Text style={styles.factValue}>{fact.value}</Text>
+          </View>
+        ))}
       </View>
-
-      {FEATURE_FLAGS.SHOW_DISTANCE && order.distance && (
-        <View style={styles.row}>
-          <Ionicons name="speedometer-outline" size={20} color="#555" style={styles.rowIcon} />
-          <Text style={styles.label}>Відстань:</Text>
-          <Text style={styles.value}>~{Math.round(order.distance)} км</Text>
-        </View>
-      )}
-
-      {FEATURE_FLAGS.SHOW_CARGO_DIMENSIONS && (order.cargoLength || order.dimensions) && (
-        <View style={styles.row}>
-          <Ionicons name="cube-outline" size={20} color="#555" style={styles.rowIcon} />
-          <Text style={styles.label}>Габарити:</Text>
-          <Text style={styles.value}>
-            {order.cargoLength && order.cargoWidth && order.cargoHeight
-              ? `${order.cargoLength}×${order.cargoWidth}×${order.cargoHeight} м`
-              : order.dimensions || '—'}
-            {cargoVolumeDisplay ? ` = ${cargoVolumeDisplay} м³` : ''}
-          </Text>
-        </View>
-      )}
-
-      {FEATURE_FLAGS.SHOW_CARGO_DIMENSIONS && order.cargoWeight && (
-        <View style={styles.row}>
-          <Ionicons name="fitness-outline" size={20} color="#555" style={styles.rowIcon} />
-          <Text style={styles.label}>Вага:</Text>
-          <Text style={styles.value}>{order.cargoWeight} кг</Text>
-        </View>
-      )}
 
       {timingOptionDetail ? (
-        <View style={styles.row}>
-          <Ionicons name="timer-outline" size={20} color="#555" style={styles.rowIcon} />
-          <Text style={styles.label}>{"\u041f\u043e\u0434\u0430\u0447\u0430 \u0430\u0432\u0442\u043e:"}</Text>
-          <Text style={styles.value}>{timingOptionDetail}</Text>
+        <View style={styles.infoRow}>
+          <Text style={styles.infoLabel}>Подача авто</Text>
+          <Text style={styles.infoValue}>{timingOptionDetail}</Text>
         </View>
       ) : order.freeDate ? (
-        <View style={styles.row}>
-          <Ionicons name="calendar-clear-outline" size={20} color="#555" style={styles.rowIcon} />
-          <Text style={styles.label}>Вільна дата:</Text>
-          <Text style={styles.value}>
+        <View style={styles.infoRow}>
+          <Text style={styles.infoLabel}>Вільна дата</Text>
+          <Text style={styles.infoValue}>
             {order.freeDateUntil
               ? `Актуально до ${formatDateTimeLocal(order.freeDateUntil)}`
               : 'Дата узгоджується окремо'}
@@ -2481,65 +2668,47 @@ export default function OrderDetailScreen({ route, navigation }) {
         </View>
       ) : (
         <>
-          <View style={styles.row}>
-            <Ionicons name="time-outline" size={20} color="#555" style={styles.rowIcon} />
-            <Text style={styles.label}>Завантаження:</Text>
-            <Text style={styles.value}>
-              {formatDate(order.loadFrom)}
-              {'\n'}
-              {formatTime(order.loadFrom)} - {formatTime(order.loadTo)}
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Завантаження</Text>
+            <Text style={styles.infoValue}>
+              {formatDate(order.loadFrom)}, {formatTime(order.loadFrom)}–{formatTime(order.loadTo)}
             </Text>
           </View>
-
-          <View style={styles.row}>
-            <Ionicons name="time-outline" size={20} color="#555" style={styles.rowIcon} />
-            <Text style={styles.label}>Вивантаження:</Text>
-            <Text style={styles.value}>
-              {formatDate(order.unloadFrom)}
-              {'\n'}
-              {formatTime(order.unloadFrom)} - {formatTime(order.unloadTo)}
+          <View style={styles.infoRow}>
+            <Text style={styles.infoLabel}>Розвантаження</Text>
+            <Text style={styles.infoValue}>
+              {formatDate(order.unloadFrom)}, {formatTime(order.unloadFrom)}–{formatTime(order.unloadTo)}
             </Text>
           </View>
         </>
       )}
 
-      <View style={styles.row}>
-        <Ionicons name={order.payment === 'card' ? 'card-outline' : 'cash-outline'} size={20} color="#555" style={styles.rowIcon} />
-        <Text style={styles.label}>Оплата:</Text>
-        <Text style={styles.value}>{order.payment === 'card' ? 'Карта' : 'Готівка'}</Text>
-      </View>
-
-      <View style={styles.row}>
-        <Ionicons name="arrow-down-circle-outline" size={20} color={colors.orange} style={styles.rowIcon} />
-        <Text style={styles.label}>Завантаження допомога:</Text>
-        <Text style={styles.value}>{order.loadHelp ? 'так' : 'ні'}</Text>
-      </View>
-
-      <View style={styles.row}>
-        <Ionicons name="arrow-up-circle-outline" size={20} color={colors.orange} style={styles.rowIcon} />
-        <Text style={styles.label}>Розвантаження допомога:</Text>
-        <Text style={styles.value}>{order.unloadHelp ? 'так' : 'ні'}</Text>
-      </View>
-
-      <View style={styles.row}>
-        <Ionicons name="pricetag-outline" size={20} color="#555" style={styles.rowIcon} />
-        <Text style={styles.label}>Ціна:</Text>
-        <Text style={styles.value}>{formatOrderPriceValue(order)}</Text>
-      </View>
-
-      <View style={styles.row}>
-        <Ionicons name="information-circle-outline" size={20} color="#555" style={styles.rowIcon} />
-        <Text style={styles.label}>Статус:</Text>
-        <Text style={styles.value}>{statusLabels[order.status] || order.status}</Text>
-      </View>
-
-      {order.cargoType && (
-        <View style={styles.row}>
-          <Ionicons name="reader-outline" size={20} color="#555" style={styles.rowIcon} />
-          <Text style={styles.label}>Опис:</Text>
-          <Text style={styles.value}>{order.cargoType}</Text>
+      {FEATURE_FLAGS.SHOW_CARGO_DIMENSIONS &&
+        order.cargoLength && order.cargoWidth && order.cargoHeight ? (
+        <View style={styles.infoRow}>
+          <Text style={styles.infoLabel}>Габарити, Д × Ш × В</Text>
+          <Text style={styles.infoValue}>
+            {`${order.cargoLength} × ${order.cargoWidth} × ${order.cargoHeight} м`}
+          </Text>
         </View>
-      )}
+      ) : FEATURE_FLAGS.SHOW_CARGO_DIMENSIONS && order.dimensions ? (
+        <View style={styles.infoRow}>
+          <Text style={styles.infoLabel}>Габарити</Text>
+          <Text style={styles.infoValue}>{order.dimensions}</Text>
+        </View>
+      ) : null}
+
+      <View style={styles.infoRow}>
+        <Text style={styles.infoLabel}>Допомога з вантажем</Text>
+        <Text style={styles.infoValue}>{formatLoadHelp(order)}</Text>
+      </View>
+
+      {order.cargoType ? (
+        <View style={styles.infoRow}>
+          <Text style={styles.infoLabel}>Що веземо</Text>
+          <Text style={styles.infoValue}>{order.cargoType}</Text>
+        </View>
+      ) : null}
 
       {photoSections.map((section) => renderPhotoSection(section.title, section.photos))}
 
@@ -2556,7 +2725,7 @@ export default function OrderDetailScreen({ route, navigation }) {
               onTouchStart={handlePhotoPreviewTouchStart}
               onTouchEnd={handlePhotoPreviewTouchEnd}
             />
-            <TouchableOpacity style={styles.close} onPress={closePhotoPreview}>
+            <TouchableOpacity style={styles.close} onPress={closePhotoPreview} accessibilityRole="button" accessibilityLabel="Закрити фото">
               <Ionicons name="close" size={32} color="#fff" />
             </TouchableOpacity>
           </View>
@@ -2571,23 +2740,55 @@ export default function OrderDetailScreen({ route, navigation }) {
       >
         <View style={styles.counterModalBackdrop}>
           <View style={styles.counterModalCard}>
-            <Text style={styles.counterModalTitle}>Запропонувати іншу фінальну ціну</Text>
-            <AppInput
-              keyboardType="numeric"
-              placeholder="Наприклад: 2800"
-              value={counterOfferValue}
-              onChangeText={(value) => setCounterOfferValue(String(value || '').replace(/[^\d]/g, ''))}
-              style={styles.counterModalInput}
-            />
+            <Text style={styles.counterModalTitle}>Запропонувати іншу ціну</Text>
+            {counterOfferResponse?.driverName ? (
+              <Text style={styles.counterModalSubtitle}>Водій: {counterOfferResponse.driverName}</Text>
+            ) : null}
+            {(() => {
+              const driverValue = Number(counterOfferResponse?.finalPriceOffer);
+              const mine = Number(counterOfferValue);
+              const diff = Number.isFinite(driverValue) && driverValue > 0 && mine > 0 ? Math.round(mine - driverValue) : 0;
+              return (
+                <View style={styles.counterCompareRow}>
+                  {Number.isFinite(driverValue) && driverValue > 0 && (
+                    <View>
+                      <Text style={styles.counterCompareLabel}>Ціна водія</Text>
+                      <Text style={styles.counterCompareOld}>{formatMoneyUah(driverValue)}</Text>
+                    </View>
+                  )}
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.counterCompareLabel}>Ваша ціна</Text>
+                    <View style={styles.counterInputWrap}>
+                      <AppInput
+                        keyboardType="numeric"
+                        placeholder="Сума"
+                        value={counterOfferValue}
+                        onChangeText={(value) => setCounterOfferValue(String(value || '').replace(/[^\d]/g, ''))}
+                        style={styles.counterModalInput}
+                        autoFocus
+                        accessibilityLabel="Ваша ціна, грн"
+                      />
+                      <Text style={styles.counterInputSuffix}>грн</Text>
+                    </View>
+                    {diff !== 0 && (
+                      <Text style={[styles.counterDiffText, { color: diff < 0 ? '#15803D' : '#A45A06' }]}>
+                        {diff < 0 ? `на ${formatMoneyUah(-diff)} менше` : `на ${formatMoneyUah(diff)} більше`}
+                      </Text>
+                    )}
+                  </View>
+                </View>
+              );
+            })()}
+            <Text style={styles.counterModalHint}>Водій отримає вашу ціну й вирішить, погодитися чи ні.</Text>
             <View style={styles.actionRow}>
               <AppButton
                 title="Скасувати"
                 onPress={closeCounterOfferModal}
-                color="#9CA3AF"
+                variant="text"
                 style={styles.smallBtn}
               />
               <AppButton
-                title={counterOfferLoading ? 'Надсилання...' : 'Надіслати'}
+                title={counterOfferLoading ? 'Надсилання...' : 'Надіслати ціну'}
                 onPress={submitCounterOfferForSelected}
                 disabled={counterOfferLoading}
                 style={styles.smallBtn}
@@ -2599,7 +2800,7 @@ export default function OrderDetailScreen({ route, navigation }) {
 
       </View>
 
-      {role === 'DRIVER' && formattedHistory.length > 0 && (
+      {formattedHistory.length > 0 && (
         <StatusTimeline history={formattedHistory} />
       )}
 
@@ -2608,7 +2809,7 @@ export default function OrderDetailScreen({ route, navigation }) {
       <View
         style={[styles.actionAreaWrapper, { bottom: actionAreaBottom }]}
       >
-        <View style={styles.actionArea} onLayout={(e) => setActionHeight(e.nativeEvent.layout.height)}>
+        <View style={[styles.actionArea, { paddingBottom: actionAreaPaddingBottom }]} onLayout={(e) => setActionHeight(e.nativeEvent.layout.height)}>
 
       {!useNewFlow && role === 'DRIVER' && showContact && contactPhone && (
         <View style={styles.driverCard}>
@@ -2617,68 +2818,80 @@ export default function OrderDetailScreen({ route, navigation }) {
             <View style={{ marginLeft: 8, flex: 1 }}>
               <Text>{contactName || 'Замовник'}</Text>
             </View>
-            <TouchableOpacity onPress={() => Linking.openURL(`tel:${contactPhone}`)}>
+            <TouchableOpacity
+              onPress={() => Linking.openURL(`tel:${contactPhone}`)}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              accessibilityRole="button"
+              accessibilityLabel="Подзвонити"
+            >
               <Ionicons name="call" size={28} color={colors.green} />
             </TouchableOpacity>
           </View>
         </View>
       )}
 
-      {actions}
+      {!priceBeforeActions && actions}
 
-      {role === 'DRIVER' && !isCityOrder && (
-        <View style={styles.finalPriceSection}>
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <AppText style={{ fontWeight: 'bold', marginRight: 8 }}>
-              Фінальна ціна:
-            </AppText>
-            {order.status === 'CREATED' && !myResponse && order.agreedPrice ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, paddingHorizontal: 8 }}>
-              <AppInput
-                ref={priceInputRef}
-                style={{ flex: 1, height: 40 }}
-                keyboardType="numeric"
-                returnKeyType="done"
-                placeholder="Введіть ціну"
-                value={finalPrice}
-                onChangeText={(t) => setFinalPrice(t.replace(/[^\d]/g, ''))}
-              />
+      {role === 'DRIVER' && !isCityOrder && effectiveMyResponseStatus !== 'COUNTER_OFFERED' && (
+        <View style={[styles.finalPriceSection, priceBeforeActions && styles.finalPriceSectionFirst]}>
+          {order.status === 'CREATED' && !myResponse && order.agreedPrice ? (
+            <View style={styles.priceRow}>
+              <AppText style={styles.priceRowLabel}>Ваша ціна</AppText>
               <TouchableOpacity
+                activeOpacity={1}
                 onPress={() => priceInputRef.current?.focus()}
-                style={{ marginLeft: 4, padding: 4 }}
+                style={styles.priceInputWrap}
               >
-                <Ionicons name="create-outline" size={20} color="#666" />
+                <AppInput
+                  ref={priceInputRef}
+                  style={styles.priceInput}
+                  keyboardType="numeric"
+                  returnKeyType="done"
+                  placeholder="Вкажіть суму"
+                  value={finalPrice}
+                  onChangeText={(t) => setFinalPrice(t.replace(/[^\d]/g, ''))}
+                  accessibilityLabel="Ваша ціна, грн"
+                />
+                <AppText style={styles.priceSuffix}>грн</AppText>
               </TouchableOpacity>
             </View>
-            ) : (
-              <AppText style={{ flex: 1, paddingHorizontal: 8 }}>
-                {myResponse?.finalPriceOffer
-                  ? `${Math.round(Number(myResponse.finalPriceOffer))} грн`
-                  : order.finalPrice
-                  ? `${Math.round(Number(order.finalPrice))} грн`
-                  : order.price
-                  ? `${Math.round(Number(order.price))} грн`
-                  : "-"}
+          ) : (
+            <View style={styles.priceRow}>
+              <AppText style={styles.priceRowLabel}>
+                {order.status === 'CREATED' && !myResponse ? 'Ціна замовника' : 'Фінальна ціна'}
               </AppText>
-            )}
-          </View>
-          {order.status === 'CREATED' && !myResponse && (
-            <AppText style={{ marginTop: 4, color: '#6B7280', fontSize: 13 }}>
-              {order.agreedPrice
-                ? 'Договірна ціна — вкажіть вашу пропозицію'
-                : 'Ціна встановлена замовником, змінити її не можна'}
-            </AppText>
+              <View style={{ flex: 1, alignItems: 'flex-end' }}>
+                <AppText style={styles.priceValue}>
+                  {myResponse?.finalPriceOffer
+                    ? formatMoneyUah(myResponse.finalPriceOffer)
+                    : order.finalPrice
+                    ? formatMoneyUah(order.finalPrice)
+                    : order.price
+                    ? formatMoneyUah(order.price)
+                    : "-"}
+                </AppText>
+              </View>
+            </View>
+          )}
+          {order.status === 'CREATED' && !myResponse && !order.agreedPrice && (
+            <AppText style={styles.priceNote}>{'Ціна встановлена замовником, змінити її не можна'}</AppText>
           )}
         </View>
       )}
 
+      {priceBeforeActions && actions}
         </View>
       </View>
 
+      {statusSheet}
       <DriverCompletionCelebration
         visible={Boolean(completionCelebration)}
         earnings={completionCelebration?.earnings}
-        onClose={() => setCompletionCelebration(null)}
+        onClose={() => {
+          const rateOrder = completionCelebration?.rateOrder;
+          setCompletionCelebration(null);
+          if (rateOrder) openRateUser(rateOrder, 'CUSTOMER');
+        }}
       />
 
       </SafeAreaView>
@@ -2690,11 +2903,38 @@ const styles = StyleSheet.create({
   container: { flex: 1, padding: 16, paddingTop: 24 },
   iconButton: { padding: 10 },
   title: { fontSize: 18, fontWeight: '600', color: '#111827', textAlign: 'center' },
-  row: { flexDirection: 'row', marginBottom: 12, alignItems: 'center' },
-  rowText: { flex: 1, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
-  label: { fontWeight: 'bold', marginRight: 8, fontSize: 16 },
-  value: { fontSize: 16, flexShrink: 1 },
-  rowIcon: { marginRight: 6 },
+  rowText: { flex: 1 },
+  routeBlock: { marginBottom: 4 },
+  routePoint: { flexDirection: 'row', alignItems: 'center' },
+  routeDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 3,
+    marginRight: 12,
+    backgroundColor: '#fff',
+  },
+  routeDotFrom: { borderColor: colors.green },
+  routeDotTo: { borderColor: colors.orange },
+  routeConnector: { width: 2, height: 14, marginLeft: 5, backgroundColor: '#E5E7EB' },
+  routeLabel: { fontSize: 13, color: '#6B7280' },
+  routeValue: { fontSize: 16, lineHeight: 21, color: '#111827', fontWeight: '600' },
+  factsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  factCell: { width: '50%', paddingRight: 8, marginBottom: 12 },
+  factLabel: { fontSize: 13, color: '#6B7280' },
+  factValue: { fontSize: 16, fontWeight: '700', color: '#111827', marginTop: 2 },
+  infoRow: { paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F1F5F9', marginTop: 2, marginBottom: 8 },
+  infoLabel: { fontSize: 13, color: '#6B7280' },
+  infoValue: { fontSize: 15, color: '#111827', marginTop: 2 },
+  personName: { fontSize: 16, fontWeight: '700', color: '#111827' },
+  personMeta: { fontSize: 13, color: '#6B7280', marginTop: 2 },
   ratingSummaryRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2708,14 +2948,6 @@ const styles = StyleSheet.create({
   ratingSummaryText: {
     marginLeft: 3,
     color: '#6B7280',
-    fontWeight: '700',
-  },
-  completedSummaryIcon: {
-    marginLeft: 8,
-  },
-  completedSummaryText: {
-    marginLeft: 3,
-    color: colors.green,
     fontWeight: '700',
   },
   responseRatingSummary: {
@@ -2767,9 +2999,8 @@ const styles = StyleSheet.create({
   detailsCard: {
     backgroundColor: '#fff',
     borderRadius: 16,
-    padding: 20,
-    marginTop: 16,
-    marginBottom: 16,
+    padding: 16,
+    marginBottom: 12,
     marginLeft: 10,
     marginRight: 10,
     shadowColor: '#000',
@@ -2799,9 +3030,8 @@ const styles = StyleSheet.create({
   driverCard: {
     backgroundColor: '#fff',
     borderRadius: 16,
-    padding: 20,
-    marginTop: 16,
-    marginBottom: 16,
+    padding: 16,
+    marginBottom: 12,
     marginLeft: 10,
     marginRight: 10,
     shadowColor: '#000',
@@ -2837,8 +3067,8 @@ const styles = StyleSheet.create({
   statusCard: {
     backgroundColor: '#fff',
     borderRadius: 16,
-    padding: 20,
-    marginBottom: 16,
+    padding: 16,
+    marginBottom: 12,
     marginLeft: 10,
     marginRight: 10,
     shadowColor: '#000',
@@ -2847,10 +3077,17 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     elevation: 2,
   },
-  statusDate: { fontSize: 14, color: '#6B7280' },
-  statusRowCard: { flexDirection: 'row', alignItems: 'center', marginTop: 8, marginLeft: 10 },
-  statusDot: { width: 8, height: 8, borderRadius: 4, marginRight: 8 },
-  statusValue: { fontSize: 18, fontWeight: '600' },
+  statusDate: { fontSize: 13, color: '#6B7280' },
+  stageHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  stageHeadline: { flexShrink: 1, fontSize: 18, fontWeight: '800', color: '#111827' },
+  stageProgress: { marginTop: 14 },
+  statusHint: { fontSize: 14, color: '#4B5563', marginTop: 8 },
   dateUpdateHintCard: {
     backgroundColor: '#FFFBEB',
     borderWidth: 1,
@@ -2902,7 +3139,8 @@ const styles = StyleSheet.create({
     bottom: 0,
   },
   actionArea: {
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingTop: 10,
     backgroundColor: '#fff',
     borderTopWidth: 1,
     borderTopColor: '#E5E7EB',
@@ -2910,6 +3148,35 @@ const styles = StyleSheet.create({
   finalPriceSection: {
     marginTop: 8,
   },
+  finalPriceSectionFirst: { marginTop: 0, marginBottom: 8 },
+  priceRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  priceRowLabel: { fontSize: 15, fontWeight: '700', color: colors.text },
+  priceInputWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 44,
+    paddingRight: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 10,
+    backgroundColor: '#fff',
+  },
+  priceInput: {
+    flex: 1,
+    height: 44,
+    marginVertical: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  priceSuffix: { fontSize: 15, color: colors.textSecondary },
+  priceValue: { fontSize: 17, fontWeight: '800', color: colors.text },
+  priceNote: { fontSize: 12, color: colors.textSecondary, marginTop: 2 },
+  respondRow: { flexDirection: 'row', gap: 8 },
+  respondSecondary: { flex: 1, height: 48, marginVertical: 0, paddingHorizontal: 6 },
+  respondPrimary: { flex: 1, height: 48, marginVertical: 0 },
   // New response flow styles
   responseBadge: {
     backgroundColor: '#ECFDF5',
@@ -2945,6 +3212,7 @@ const styles = StyleSheet.create({
     color: '#1E3A8A',
     fontWeight: '700',
   },
+  cityOfferSummaryLine: { fontSize: 14, color: '#374151', marginTop: 2 },
   cityOfferLabel: {
     fontSize: 13,
     color: '#1E3A8A',
@@ -2990,6 +3258,32 @@ const styles = StyleSheet.create({
     color: '#1D4ED8',
     fontWeight: '700',
   },
+  counterCard: {
+    backgroundColor: '#FDEFCF',
+    borderColor: '#F5C25B',
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 16,
+    marginHorizontal: 10,
+    marginBottom: 12,
+  },
+  counterCardTitle: { fontSize: 16, fontWeight: '700', color: '#111827' },
+  counterPricesRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+    marginTop: 12,
+  },
+  counterPriceLabel: { fontSize: 13, color: '#6B5A2E' },
+  counterOwnPrice: {
+    fontSize: 16,
+    color: '#4B5563',
+    textDecorationLine: 'line-through',
+    marginTop: 2,
+  },
+  counterOfferedCol: { alignItems: 'flex-end' },
+  counterOfferedPrice: { fontSize: 24, fontWeight: '800', color: '#111827', marginTop: 2 },
+  counterDiff: { fontSize: 14, color: '#6B5A2E', marginTop: 8 },
   pendingInfoBox: {
     flexDirection: 'row',
     backgroundColor: '#FEF3C7',
@@ -3014,29 +3308,48 @@ const styles = StyleSheet.create({
     padding: 24,
     justifyContent: 'center',
   },
+  resultTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#111827',
+    marginBottom: 12,
+  },
   resultCard: {
-    backgroundColor: '#F9FAFB',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: colors.border,
     borderRadius: 12,
     padding: 16,
-    marginBottom: 20,
-    alignItems: 'center',
-  },
-  resultRouteText: { fontSize: 16, fontWeight: '600', color: '#111827' },
-  resultPriceText: { fontSize: 14, color: '#6B7280', marginTop: 4 },
-  resultTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#111827',
-    textAlign: 'center',
-    marginBottom: 20,
-  },
-  resultBtn: { marginBottom: 4 },
-  resultHint: {
-    fontSize: 12,
-    color: '#9CA3AF',
-    textAlign: 'center',
     marginBottom: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
   },
+  resultRouteText: { flex: 1, fontSize: 17, fontWeight: '700', color: '#111827' },
+  resultPriceText: { fontSize: 17, fontWeight: '800', color: '#111827', textAlign: 'right' },
+  resultOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    marginBottom: 10,
+    minHeight: 64,
+  },
+  resultOptionPrimary: {
+    borderColor: colors.green,
+    borderWidth: 1.5,
+    backgroundColor: '#E2F4E8',
+  },
+  resultOptionTitle: { fontSize: 16, fontWeight: '700', color: '#111827' },
+  resultOptionHint: { fontSize: 13, color: '#4B5563', marginTop: 2 },
+  resultClose: { marginTop: 8, paddingVertical: 12, alignItems: 'center' },
+  resultCloseText: { fontSize: 15, fontWeight: '600', color: '#4B5563' },
   // Customer responses
   responsesCard: {
     backgroundColor: '#fff',
@@ -3052,7 +3365,19 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     elevation: 2,
   },
-  responsesTitle: { fontSize: 16, fontWeight: '700', color: '#111827', marginBottom: 12 },
+  responsesHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  responsesTitle: { fontSize: 17, fontWeight: '800', color: '#111827' },
+  responsesCount: {
+    minWidth: 24,
+    height: 24,
+    paddingHorizontal: 7,
+    borderRadius: 12,
+    backgroundColor: '#E2F4E8',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  responsesCountText: { fontSize: 13, fontWeight: '800', color: '#0F8C46' },
+  responsesSubtitle: { fontSize: 13, color: '#4B5563', marginTop: 2, marginBottom: 4 },
   cityOfferSummary: {
     marginTop: 4,
     fontSize: 12,
@@ -3084,10 +3409,87 @@ const styles = StyleSheet.create({
   responseItem: {
     borderTopWidth: 1,
     borderTopColor: '#E5E7EB',
-    paddingTop: 12,
-    marginTop: 8,
+    paddingTop: 14,
+    marginTop: 12,
   },
-  responseDriverRow: { flexDirection: 'row', alignItems: 'center' },
+  responseItemFirst: { borderTopWidth: 0, marginTop: 8, paddingTop: 4 },
+  responseItemWaiting: {},
+  responseDriverRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  responseDriverInfo: { flexDirection: 'row', alignItems: 'flex-start', flex: 1, gap: 10 },
+  responseAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#E2F4E8',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  responseAvatarText: { fontSize: 14, fontWeight: '800', color: '#0F8C46' },
+  responseDriverName: { fontSize: 15, fontWeight: '700', color: '#111827' },
+  responseStatusBadge: {
+    alignSelf: 'flex-start',
+    marginTop: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    overflow: 'hidden',
+    backgroundColor: '#FDEFCF',
+    color: '#8A5200',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  responsePriceCol: { alignItems: 'flex-end', maxWidth: 130 },
+  responsePrice: { fontSize: 17, fontWeight: '800', color: '#111827', textAlign: 'right' },
+  responsePriceOld: { fontSize: 13, color: '#6B7280', textDecorationLine: 'line-through' },
+  cheapestBadge: {
+    marginTop: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 999,
+    overflow: 'hidden',
+    backgroundColor: '#E2F4E8',
+    color: '#15803D',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  responseActions: { flexDirection: 'row', alignItems: 'center', marginTop: 12, gap: 8 },
+  transitActions: { gap: 8 },
+  ownOrderNotice: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'flex-start',
+    backgroundColor: '#E1ECFB',
+    borderRadius: 12,
+    padding: 12,
+  },
+  ownOrderNoticeText: { flex: 1, fontSize: 14, lineHeight: 20, color: '#1D3F7A' },
+  transitPrimary: { marginVertical: 0 },
+  transitRow: { flexDirection: 'row', gap: 8 },
+  transitSecondary: { flex: 1, marginVertical: 0 },
+  responseActionButton: { flex: 1, marginVertical: 0 },
+  responseRejectLink: { alignSelf: 'center', paddingHorizontal: 12, paddingVertical: 10, marginTop: 2 },
+  responseLinkText: { fontSize: 14, fontWeight: '600', color: '#4B5563' },
+  responseCall: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#BFE5CB',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  counterPendingBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: '#FFF8EC',
+    borderWidth: 1,
+    borderColor: '#F2DFB0',
+  },
   responseOfferText: {
     marginTop: 4,
     fontSize: 13,
@@ -3115,9 +3517,9 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   counterPendingText: {
-    marginTop: 8,
+    flex: 1,
     fontSize: 13,
-    color: '#92400E',
+    color: '#8A5200',
     fontWeight: '600',
   },
   counterModalBackdrop: {
@@ -3135,13 +3537,40 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   counterModalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#111827',
+  },
+  counterModalSubtitle: { fontSize: 13, color: '#4B5563', marginTop: 2 },
+  counterCompareRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 16, marginTop: 14 },
+  counterCompareLabel: { fontSize: 12, fontWeight: '700', color: '#6B7280', marginBottom: 4 },
+  counterCompareOld: {
+    fontSize: 16,
+    color: '#6B7280',
+    textDecorationLine: 'line-through',
+    lineHeight: 44,
+  },
+  counterInputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: 44,
+    paddingRight: 12,
+    borderWidth: 1.5,
+    borderColor: colors.green,
+    borderRadius: 10,
+    backgroundColor: '#fff',
+  },
+  counterInputSuffix: { fontSize: 15, color: '#6B7280' },
+  counterDiffText: { marginTop: 4, fontSize: 13, fontWeight: '700' },
+  counterModalHint: { marginTop: 12, marginBottom: 8, fontSize: 13, color: '#6B7280' },
+  counterModalInput: {
+    flex: 1,
+    height: 44,
+    marginVertical: 0,
+    borderWidth: 0,
+    backgroundColor: 'transparent',
     fontSize: 16,
     fontWeight: '700',
-    color: '#111827',
-    marginBottom: 8,
-  },
-  counterModalInput: {
-    marginBottom: 12,
   },
 });
 

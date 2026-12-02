@@ -17,4 +17,14 @@ export const colors = {
   gray300: '#D1D5DB',
   gray100: '#F1F5F9',
   surface: '#FFFFFF',
+  danger: '#C62828',
+};
+
+// Тони статус-чипів: однаковий вигляд у всіх списках і на екранах.
+export const statusTones = {
+  neutral: { bg: '#EDF0EE', fg: '#4B5563' },
+  action: { bg: '#FDEFCF', fg: '#8A5200' },
+  progress: { bg: '#E1ECFB', fg: '#1D5FC4' },
+  done: { bg: '#E2F4E8', fg: '#15803D' },
+  danger: { bg: '#FDE8E6', fg: '#C62828' },
 };

@@ -87,13 +87,17 @@ export function GooglePlacePicker({
   tone,
   initialPoint,
   onPointChange,
+  mapMode = "inline",
 }: {
   name: "pickup" | "dropoff";
   label: string;
   tone: "green" | "orange";
   initialPoint?: Partial<GooglePoint> | null;
   onPointChange?: (point: GooglePoint | null) => void;
+  // "toggle": мапа схована, доки користувач не натисне «Вказати на мапі».
+  mapMode?: "inline" | "toggle";
 }) {
+  const [mapOpen, setMapOpen] = useState(mapMode === "inline");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const mapRef = useRef<HTMLDivElement | null>(null);
   const googleMapRef = useRef<any>(null);
@@ -113,6 +117,13 @@ export function GooglePlacePicker({
       : null
   );
   const [locationMessage, setLocationMessage] = useState("");
+
+  // Мапа ініціалізується у схованому блоці; після відкриття просимо її перемалюватися.
+  useEffect(() => {
+    if (!mapOpen || !googleMapRef.current || !window.google?.maps) return;
+    window.google.maps.event.trigger(googleMapRef.current, "resize");
+    if (point) googleMapRef.current.moveCamera({ center: { lat: point.lat, lng: point.lon }, zoom: 16 });
+  }, [mapOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function applyPoint(nextPoint: GooglePoint) {
     setPoint(nextPoint);
@@ -252,7 +263,10 @@ export function GooglePlacePicker({
         <span aria-hidden="true"/>
       </button>
     </div>
-    <div className={`google-map-shell place-google-map ${status !== "ready" ? "is-loading" : ""}`}>
+    {mapMode === "toggle" && <button type="button" className="place-map-toggle" aria-expanded={mapOpen} onClick={() => setMapOpen((open) => !open)}>
+      {mapOpen ? "Сховати мапу" : "Вказати на мапі"}
+    </button>}
+    <div className={`google-map-shell place-google-map ${status !== "ready" ? "is-loading" : ""} ${mapOpen ? "" : "is-collapsed"}`}>
       <div ref={mapRef} className="google-map-surface"/>
       <button type="button" className="google-locate-button" onClick={locateMe} disabled={status !== "ready"} aria-label="Показати моє місцезнаходження">
         <span aria-hidden="true"/>
@@ -261,7 +275,7 @@ export function GooglePlacePicker({
         {status === "missing-key" ? "Додайте VITE_GOOGLE_MAPS_API_KEY для Google Maps" : status === "error" ? "Не вдалося завантажити Google Maps" : "Завантаження Google Maps..."}
       </div>}
     </div>
-    <div className="place-map-caption">{point ? point.label : locationMessage || "Почніть вводити адресу або клікніть точку на карті"}</div>
+    {(mapOpen || point || locationMessage) && <div className="place-map-caption">{point ? point.label : locationMessage || "Почніть вводити адресу або клікніть точку на карті"}</div>}
     <input type="hidden" name={`${name}City`} value={point?.city || ""}/>
     <input type="hidden" name={`${name}Address`} value={point?.address || value}/>
     <input type="hidden" name={`${name}Lat`} value={point?.lat ?? ""}/>
@@ -275,12 +289,16 @@ export function GoogleRoutePreview({
   className = "",
   typeLabel,
   local = true,
+  pickupColor = "#EA580C",
+  dropoffColor = "#16a34a",
 }: {
   pickup?: GoogleRoutePoint | null;
   dropoff?: GoogleRoutePoint | null;
   className?: string;
   typeLabel?: string;
   local?: boolean;
+  pickupColor?: string;
+  dropoffColor?: string;
 }) {
   const mapRef = useRef<HTMLDivElement | null>(null);
   const [status, setStatus] = useState<MapStatus>("idle");
@@ -318,12 +336,12 @@ export function GoogleRoutePreview({
         if (pickup) {
           const position = { lat: pickup.lat, lng: pickup.lon };
           bounds.extend(position);
-          markers.push(new google.maps.Marker({ map, position, title: pickup.title || "Звідки", icon: buildPinIcon(google, "#EA580C") }));
+          markers.push(new google.maps.Marker({ map, position, title: pickup.title || "Звідки", icon: buildPinIcon(google, pickupColor) }));
         }
         if (dropoff) {
           const position = { lat: dropoff.lat, lng: dropoff.lon };
           bounds.extend(position);
-          markers.push(new google.maps.Marker({ map, position, title: dropoff.title || "Куди", icon: buildPinIcon(google, "#16a34a") }));
+          markers.push(new google.maps.Marker({ map, position, title: dropoff.title || "Куди", icon: buildPinIcon(google, dropoffColor) }));
         }
         if (pickup && dropoff) {
           line = new google.maps.Polyline({
@@ -351,7 +369,7 @@ export function GoogleRoutePreview({
       markers.forEach((marker) => marker.setMap(null));
       line?.setMap?.(null);
     };
-  }, [dropoff, pickup]);
+  }, [dropoff, pickup, pickupColor, dropoffColor]);
 
   return <div className={`google-map-shell mini-route-map google-route-preview ${className} ${status !== "ready" ? "is-loading" : ""}`} aria-label="Google мапа маршруту замовлення">
     <div ref={mapRef} className="google-map-surface"/>
@@ -488,6 +506,7 @@ export function GoogleOrdersMap({ orders, className = "" }: { orders: DriverMapO
     {status === "ready" && <div className="google-map-legend" aria-label="Позначення міток на мапі">
       <span><i className="local"/>Місцеві</span>
       <span><i className="long"/>Далекі</span>
+      <span><i className="outdated"/>Дата минула</span>
       <span><i className="me"/>Моє місце</span>
     </div>}
     <button type="button" className="google-locate-button" onClick={locateMe} disabled={status !== "ready"} aria-label="Показати моє місцезнаходження">

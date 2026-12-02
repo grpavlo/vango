@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState, type CSSProperties } from "react";
 import { FactVisual } from "../customer/fact-visual";
 import { portalPath } from "../portal-path";
+import { formatRating, realRating } from "../rating";
 import { VIcon } from "../customer/v-icon";
 import { DriverLayout } from "./driver-portal";
 
@@ -56,6 +57,7 @@ type DriverOrderData = {
   requestedOrderType?: string;
   isIntraCity?: boolean;
   photos?: string[] | string;
+  history?: Array<{ status?: string; at?: string }>;
   myRating?: RatingResult | null;
   receivedRating?: RatingResult | null;
   customer?: {
@@ -63,6 +65,7 @@ type DriverOrderData = {
     name?: string;
     email?: string;
     phone?: string;
+    ratingCount?: number;
     firstName?: string;
     lastName?: string;
     patronymic?: string;
@@ -258,7 +261,9 @@ function scheduleText(order: DriverOrderData) {
 
 function distanceText(order: DriverOrderData) {
   const distance = numberValue(order.distance);
-  return distance == null ? "-" : `≈ ${distance.toLocaleString("uk-UA")} км`;
+  if (distance == null || distance <= 0) return "-";
+  const rounded = distance < 10 ? Math.round(distance * 10) / 10 : Math.round(distance);
+  return `≈ ${rounded.toLocaleString("uk-UA")} км`;
 }
 
 function dimensionsText(order: DriverOrderData) {
@@ -269,7 +274,7 @@ function dimensionsText(order: DriverOrderData) {
   const size = [length, width, height].every((value) => value != null)
     ? `${length} × ${width} × ${height} м`
     : "";
-  return [size, volume != null ? `${volume.toLocaleString("uk-UA")} м³` : ""].filter(Boolean).join(" · ") || "-";
+  return [size, volume != null && volume > 0 ? `${volume.toLocaleString("uk-UA")} м³` : ""].filter(Boolean).join(" · ") || "-";
 }
 
 function statusText(order: DriverOrderData, stage: OrderStage) {
@@ -284,15 +289,53 @@ function statusText(order: DriverOrderData, stage: OrderStage) {
   const statusLabels: Record<string, string> = {
     CREATED: "Створено",
     PRICE_UPDATED: "Ціну змінено",
-    ACCEPTED: "Прийнято",
-    IN_PROGRESS: "В роботі",
-    DELIVERED: "Доставлено",
+    // Ті самі назви, що й у чипах застосунку для водія (mobile-app/src/orderStatus.js).
+    ACCEPTED: "Водій в дорозі",
+    IN_PROGRESS: "Вантаж у водія",
+    DELIVERED: "Чекаємо підтвердження",
     COMPLETED: "Виконано",
     CANCELLED: "Скасовано",
     REJECTED: "Відхилено",
   };
   if (["ACCEPTED", "IN_PROGRESS", "DELIVERED", "COMPLETED"].includes(order.status || "")) return statusLabels[order.status || ""];
   return (order.myResponseStatus && responseLabels[order.myResponseStatus]) || statusLabels[order.status || ""] || (stage === "completed" ? "Виконано" : stage === "active" ? "В роботі" : "Створено");
+}
+
+// Тон статус-чипа, як у застосунку: action — потрібна ваша дія, progress — у процесі.
+function statusTone(order: DriverOrderData): "neutral" | "action" | "progress" | "done" | "danger" {
+  if (["ACCEPTED", "IN_PROGRESS", "DELIVERED"].includes(order.status || "")) return "progress";
+  if (order.status === "COMPLETED") return "done";
+  if (["CANCELLED", "REJECTED"].includes(order.status || "")) return "danger";
+  if (order.myResponseStatus === "COUNTER_OFFERED") return "action";
+  return "neutral";
+}
+
+const DRIVER_STAGES = [
+  { label: "Вас обрано", statuses: ["ACCEPTED"] },
+  { label: "Вантаж у вас", statuses: ["IN_PROGRESS"] },
+  { label: "Доставлено", statuses: ["DELIVERED"] },
+  { label: "Виконано", statuses: ["COMPLETED"] },
+];
+
+// Індекс поточного етапу виконання; 4 — усі пройдено; -1 — смугу не показуємо.
+function driverStageIndex(status?: string) {
+  if (status === "ACCEPTED") return 0;
+  if (status === "IN_PROGRESS") return 1;
+  if (status === "DELIVERED") return 2;
+  if (status === "COMPLETED") return 4;
+  return -1;
+}
+
+function stageTime(order: DriverOrderData, statuses: string[]) {
+  const entries = order.history || [];
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    if (entries[i]?.status && statuses.includes(entries[i].status as string) && entries[i].at) return entries[i].at;
+  }
+  return undefined;
+}
+
+function routeTitle(order: DriverOrderData) {
+  return `${cityText(order, "pickup") || "Звідки"} → ${cityText(order, "dropoff") || "Куди"}`;
 }
 
 function responseStatusText(status?: string) {
@@ -397,12 +440,21 @@ function DriverNegotiationPanel({
   onReject: () => void;
   onCounter: (value: number) => void;
 }) {
-  const [counterOpen, setCounterOpen] = useState(response.status === "COUNTER_OFFERED");
+  const [counterOpen, setCounterOpen] = useState(false);
+  const [rejectOpen, setRejectOpen] = useState(false);
   const initial = numberValue(response.customerCounterPrice ?? response.finalPriceOffer ?? order.finalPrice ?? order.price);
   const [value, setValue] = useState(initial && initial > 0 ? String(Math.round(initial)) : "");
   const isLongOrder = !isLocal(order);
   const hasCustomerCounter = response.status === "COUNTER_OFFERED";
   const canSendCounter = isLongOrder && ["RESPONDED", "CALL_MADE", "PENDING_CONFIRM", "DISCUSSING", "COUNTER_OFFERED"].includes(response.status || "");
+  // Як у застосунку: ваша ціна закреслена, поруч ціна замовника і різниця.
+  const myPrice = numberValue(response.finalPriceOffer);
+  const customerPrice = numberValue(response.customerCounterPrice);
+  const diff = myPrice && customerPrice ? Math.round(myPrice - customerPrice) : 0;
+  const compareBase = hasCustomerCounter ? customerPrice : myPrice;
+  const draft = Number(value);
+  const draftDiff = compareBase && Number.isFinite(draft) && draft > 0 ? Math.round(draft - compareBase) : 0;
+  const orderNo = order.orderNumber || order.id;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -411,15 +463,45 @@ function DriverNegotiationPanel({
   }
 
   return <section className="customer-card driver-negotiation-card">
-    <div className="proposal-form-head"><span><VIcon name="money"/></span><div><h3>{responseStatusText(response.status)}</h3><p>{hasCustomerCounter ? "Погодьтесь із ціною замовника або запропонуйте свою" : "Стежте за статусом вашої пропозиції"}</p></div></div>
-    <div className="negotiation-price"><span>{hasCustomerCounter ? "Ціна замовника" : "Ваша пропозиція"}</span><strong>{responseMoney(response, order)}</strong></div>
-    {hasCustomerCounter && <div className="counter-note"><VIcon name="money" size={18}/><span>Якщо погодитесь, замовлення одразу закріпиться за вами за цією фінальною ціною.</span></div>}
-    {counterOpen && canSendCounter && <form className="counter-offer-form" onSubmit={submit}>
-      <label>Ваша фінальна ціна, грн<input type="number" min="1" step="1" value={value} onChange={(event) => setValue(event.target.value)} autoFocus/></label>
-      <div><button type="button" onClick={() => setCounterOpen(false)}>Скасувати</button><button className="customer-primary" disabled={loading === "counter"}>{loading === "counter" ? "Надсилаємо..." : "Надіслати"}</button></div>
+    {hasCustomerCounter ? <>
+      <span className="order-stage-chip tone-action negotiation-chip">Очікує вашого рішення</span>
+      <div className="negotiation-compare">
+        <strong className="negotiation-compare-title">Замовник пропонує іншу ціну</strong>
+        <div className="negotiation-compare-row">
+          {myPrice ? <p><span>Ваша ціна</span><s>{money(myPrice)}</s></p> : null}
+          <p className="theirs"><span>Ціна замовника</span><strong>{customerPrice ? money(customerPrice) : responseMoney(response, order)}</strong></p>
+        </div>
+        {diff !== 0 && <small>{diff > 0 ? `На ${money(diff)} менше, ніж ви просили` : `На ${money(-diff)} більше, ніж ви просили`}</small>}
+      </div>
+      <p className="negotiation-hint">Якщо погодитесь, замовлення одразу закріпиться за вами за цією ціною.</p>
+    </> : <>
+      <div className="proposal-form-head"><span><VIcon name="money"/></span><div><h3>{responseStatusText(response.status)}</h3><p>Стежте за статусом вашої пропозиції</p></div></div>
+      <div className="negotiation-price"><span>Ваша пропозиція</span><strong>{responseMoney(response, order)}</strong></div>
+    </>}
+    {counterOpen && canSendCounter && <form className="offer-counter-inline driver-counter-inline" onSubmit={submit}>
+      <div className="offer-counter-compare">
+        {compareBase ? <p><span>{hasCustomerCounter ? "Ціна замовника" : "Було"}</span><strong>{money(compareBase)}</strong></p> : null}
+        <label><span>Ваша ціна</span>
+          <span className="offer-counter-input">
+            <input type="number" min="1" step="1" inputMode="numeric" value={value} onChange={(event) => setValue(event.target.value)} autoFocus aria-label="Ваша ціна, грн"/>
+            <em>грн</em>
+          </span>
+        </label>
+        {draftDiff !== 0 && <small className={draftDiff < 0 ? "less" : "more"}>{draftDiff < 0 ? `на ${money(-draftDiff)} менше` : `на ${money(draftDiff)} більше`}</small>}
+      </div>
+      <p className="offer-counter-hint">Замовник отримає вашу ціну й вирішить, погодитися чи ні.</p>
+      <div className="offer-counter-actions">
+        <button type="button" className="offer-link" onClick={() => setCounterOpen(false)}>Скасувати</button>
+        <button className="customer-primary offer-choose" disabled={loading === "counter"}>{loading === "counter" ? "Надсилаємо..." : "Надіслати ціну"}</button>
+      </div>
     </form>}
     {error && <p className="customer-form-error">{error}</p>}
-    {hasCustomerCounter ? <div className="negotiation-actions"><button className="customer-primary" type="button" onClick={onAccept} disabled={Boolean(loading)}>{loading === "accept" ? "Підтверджуємо..." : "Погодитись"}</button>{canSendCounter && !counterOpen && <button className="outline-action" type="button" onClick={() => setCounterOpen(true)} disabled={Boolean(loading)}>Своя ціна</button>}<button className="danger-action" type="button" onClick={onReject} disabled={Boolean(loading)}>{loading === "reject" ? "Відхиляємо..." : "Відхилити"}</button></div> : canSendCounter && !counterOpen ? <button className="outline-action" type="button" onClick={() => setCounterOpen(true)} disabled={Boolean(loading)}>Змінити свою ціну</button> : null}
+    {hasCustomerCounter ? <div className="negotiation-actions stacked">
+      <button className="customer-primary" type="button" onClick={onAccept} disabled={Boolean(loading)}>{loading === "accept" ? "Підтверджуємо..." : customerPrice ? `Погодитись на ${money(customerPrice)}` : "Погодитись"}</button>
+      {canSendCounter && !counterOpen && <button className="outline-action" type="button" onClick={() => setCounterOpen(true)} disabled={Boolean(loading)}>Запропонувати свою ціну</button>}
+      <button className="offer-link danger negotiation-reject" type="button" onClick={() => setRejectOpen(true)} disabled={Boolean(loading)}>{loading === "reject" ? "Відхиляємо..." : "Відхилити замовлення"}</button>
+    </div> : canSendCounter && !counterOpen ? <button className="outline-action" type="button" onClick={() => setCounterOpen(true)} disabled={Boolean(loading)}>Змінити свою ціну</button> : null}
+    {rejectOpen && <DriverSystemConfirm title={`Відхилити замовлення № ${orderNo}?`} message="Ви відмовитеся від цього замовлення, і замовник шукатиме іншого водія." confirmLabel="Відхилити" cancelLabel="Залишити" danger loading={loading === "reject"} onConfirm={() => { setRejectOpen(false); onReject(); }} onCancel={() => setRejectOpen(false)}/>}
   </section>;
 }
 
@@ -429,6 +511,7 @@ function DriverSystemConfirm({
   confirmLabel = "Підтвердити",
   cancelLabel = "Скасувати",
   loading,
+  danger,
   onConfirm,
   onCancel,
 }: {
@@ -437,19 +520,20 @@ function DriverSystemConfirm({
   confirmLabel?: string;
   cancelLabel?: string;
   loading?: boolean;
+  danger?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   return <div className="system-modal-backdrop" role="presentation" onClick={onCancel}>
-    <section className="system-modal-card" role="dialog" aria-modal="true" aria-labelledby="driver-status-confirm-title" onClick={(event) => event.stopPropagation()}>
-      <span className="system-modal-icon"><VIcon name="check" size={24}/></span>
+    <section className={`system-modal-card${danger ? " danger" : ""}`} role="dialog" aria-modal="true" aria-labelledby="driver-status-confirm-title" onClick={(event) => event.stopPropagation()}>
+      <span className="system-modal-icon"><VIcon name={danger ? "alert" : "check"} size={24}/></span>
       <div>
         <h3 id="driver-status-confirm-title">{title}</h3>
         <p>{message}</p>
       </div>
       <div className="system-modal-actions">
         <button type="button" className="system-modal-secondary" onClick={onCancel} disabled={loading}>{cancelLabel}</button>
-        <button type="button" className="customer-primary" onClick={onConfirm} disabled={loading}>{loading ? "Оновлюємо..." : confirmLabel}</button>
+        <button type="button" className={danger ? "customer-primary system-modal-danger" : "customer-primary"} onClick={onConfirm} disabled={loading}>{loading ? "Оновлюємо..." : confirmLabel}</button>
       </div>
     </section>
   </div>;
@@ -659,7 +743,8 @@ export default function DriverOrder({ proposal = false, orderId, stage }: { prop
         }
       : {
           finalPrice: order.agreedPrice ? Number(data.get("finalPrice")) : Number(order.price),
-          immediateConfirm: Boolean(data.get("immediateConfirm")),
+          // «Підтвердити відразу» — окрема кнопка надсилання, а не галочка.
+          immediateConfirm: Boolean(data.get("immediateConfirm")) || (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "immediate",
         };
     try {
       setSubmitting(true);
@@ -778,7 +863,7 @@ export default function DriverOrder({ proposal = false, orderId, stage }: { prop
   }
 
   const customer = customerName(order);
-  const rating = numberValue(order.customer?.rating);
+  const rating = realRating(order.customer?.rating, order.customer?.ratingCount);
   const checks = order.customer?.completedOrders ?? order.customer?.customerCompletedOrders ?? 0;
   const photoList = orderPhotos(order);
   const customerPrice = numberValue(order.price);
@@ -789,19 +874,70 @@ export default function DriverOrder({ proposal = false, orderId, stage }: { prop
   const statusAction = nextDriverStatusAction(order);
   const customerPhone = cleanText(myResponse?.customerPhone);
 
-  return <DriverLayout view={currentStage === "available" ? "map" : "orders"} title={`Замовлення № ${order.orderNumber || order.id}`} toast={toast} profile={profile}>
-    <a className="back-link" href={backHref}><VIcon name="arrow"/>{backText}</a>
-    <div className="order-detail-head"><div><small>{dateTime(order.createdAt)}</small><h2>{typeText(order)} · {distanceText(order).replace("≈ ", "")}</h2></div><span className={`big-status ${currentStage === "active" ? "blue" : "green"}`}>{statusText(order, currentStage)}</span></div>
+  const orderNo = order.orderNumber || order.id;
+  const tone = statusTone(order);
+  const stageIndex = driverStageIndex(order.status);
+  const priceValue = isLocal(order) ? (numberValue(order.finalPrice) ?? 0) > 0 ? money(order.finalPrice) : "Ціну пропонуєте ви" : money(order.price, order.agreedPrice);
+  const headMeta = [`№ ${orderNo}`, order.createdAt ? `створено ${dateTime(order.createdAt)}` : "", isLocal(order) ? "місцеве" : "далеке", priceValue].filter(Boolean).join(" · ");
+  const weight = numberValue(order.cargoWeight);
+  const routeMeta = [distanceText(order) !== "-" ? distanceText(order) : "", weight && weight > 0 ? `${weight.toLocaleString("uk-UA")} кг` : "", order.payment === "card" ? "карта" : "готівка"].filter(Boolean).join(" · ");
+  const helpText = order.loadHelp && order.unloadHelp ? "Завантаження і розвантаження" : order.loadHelp ? "Завантаження" : order.unloadHelp ? "Розвантаження" : "";
+  const detailFacts: Array<{ icon: string; label: string; value: string; tone: "blue" | "green" | "violet" | "orange" | "teal" }> = [
+    { icon: "car", label: "Подача авто", value: scheduleText(order), tone: "green" as const },
+    { icon: "cube", label: "Габарити", value: dimensionsText(order), tone: "violet" as const },
+    { icon: "upload", label: "Потрібна допомога", value: helpText, tone: "orange" as const },
+    { icon: "money", label: "Ціна", value: priceValue, tone: "teal" as const },
+  ].filter((fact) => fact.value && fact.value !== "-");
+
+  return <DriverLayout view={currentStage === "available" ? "map" : "orders"} title={currentStage === "available" ? "Пошук замовлень" : "Мої замовлення"} toast={toast} profile={profile}>
+    <nav className="order-crumbs" aria-label="Навігація"><a href={backHref}>{currentStage === "available" ? "Пошук замовлень" : "Мої замовлення"}</a><span aria-hidden="true">/</span><span>№ {orderNo}</span></nav>
+    <div className="order-detail-head">
+      <div className="order-head-main">
+        <div className="order-head-title"><h2>{routeTitle(order)}</h2><span className={`order-stage-chip tone-${tone}`}>{statusText(order, currentStage)}</span></div>
+        <p className="order-head-meta">{headMeta}</p>
+      </div>
+    </div>
+    {stageIndex >= 0 && <section className="customer-card order-stage-card" aria-label="Етапи виконання">
+      <ol className="order-stages">
+        {DRIVER_STAGES.map((item, index) => {
+          const state = index < stageIndex ? "done" : index === stageIndex ? "current" : "todo";
+          const at = index <= stageIndex ? stageTime(order, item.statuses) : undefined;
+          return <li key={item.label} className={state} aria-current={state === "current" ? "step" : undefined}>
+            <i aria-hidden="true">{state === "done" ? <VIcon name="check" size={14}/> : index + 1}</i>
+            <span><strong>{item.label}</strong>{at ? <small>{dateTime(at)}</small> : null}</span>
+          </li>;
+        })}
+      </ol>
+    </section>}
     <div className="driver-order-grid"><div>
-      <section className="customer-card customer-owner"><span className="mini-avatar green">{initials(customer)}</span><div><strong>{customer}</strong><small>Рейтинг замовника: ★ {rating != null ? rating.toFixed(1) : "5.0"} · ✓ {checks}</small>{customerPhone ? <a className="customer-phone-link" href={`tel:${customerPhone}`}><VIcon name="phone" size={16}/>{customerPhone}</a> : null}</div></section>
-      <section className="customer-card order-facts-card"><h3>Маршрут і деталі</h3><div className="fact-route order-point-route"><i className="from"/><div><span>Звідки</span><div className="route-point-line"><strong>{locationText(order, "pickup")}</strong><a href={mapPointUrl(order, "pickup")} target="_blank" rel="noreferrer"><VIcon name="pin" size={16}/>Мапа</a></div></div><i className="to"/><div><span>Куди</span><div className="route-point-line"><strong>{locationText(order, "dropoff")}</strong><a href={mapPointUrl(order, "dropoff")} target="_blank" rel="noreferrer"><VIcon name="pin" size={16}/>Мапа</a></div></div></div><div className="facts-visual-grid"><FactVisual icon="route" label="Відстань" value={distanceText(order)} tone="blue"/><FactVisual icon="cube" label="Габарити" value={dimensionsText(order)} tone="violet"/><FactVisual icon="case" label="Вага" value={order.cargoWeight ? `${Number(order.cargoWeight).toLocaleString("uk-UA")} кг` : "-"} tone="orange"/><FactVisual icon="car" label="Подача авто" value={scheduleText(order)} tone="green"/><FactVisual icon="card" label="Оплата" value={order.payment === "card" ? "Карта" : "Готівка"} tone="teal"/><FactVisual icon="upload" label="Завантаження допомагає" value={order.loadHelp ? "Так" : "Ні"} tone="green"/><FactVisual icon="upload" label="Розвантаження допомагає" value={order.unloadHelp ? "Так" : "Ні"} tone="orange"/><FactVisual icon="money" label="Ціна" value={isLocal(order) ? (numberValue(order.finalPrice) ?? 0) > 0 ? money(order.finalPrice) : "Водій пропонує ціну" : money(order.price, order.agreedPrice)} tone="teal"/><FactVisual icon="edit" label="Опис" value={order.cargoType || "-"} tone="slate" wide/></div>{photoList.length > 0 ? <div className="order-photo-grid">{photoList.map((photo) => <a href={photo} target="_blank" rel="noreferrer" key={photo}><img src={photo} alt="Фото вантажу"/></a>)}</div> : <div className="cargo-photo-placeholder"><VIcon name="image" size={28}/><span>Фото вантажу</span></div>}</section>
+      <div className="order-summary-row">
+        <section className="customer-card order-driver-card">
+          <small className="order-card-label">Замовник</small>
+          <div className="order-driver-row">
+            <span className="mini-avatar green">{initials(customer)}</span>
+            <div>
+              <strong>{customer}</strong>
+              <p>{rating != null ? `★ ${formatRating(rating)} · ${checks} виконаних` : "Новий замовник · ще немає оцінок"}</p>
+              {customerPhone ? <a className="customer-phone-link" href={`tel:${customerPhone}`}><VIcon name="phone" size={16}/>{customerPhone}</a> : null}
+            </div>
+          </div>
+        </section>
+        <section className="customer-card order-route-card">
+          <small className="order-card-label">Маршрут</small>
+          <ul className="order-route-points">
+            <li className="from"><span>{locationText(order, "pickup")}</span><a href={mapPointUrl(order, "pickup")} target="_blank" rel="noreferrer">Мапа</a></li>
+            <li className="to"><span>{locationText(order, "dropoff")}</span><a href={mapPointUrl(order, "dropoff")} target="_blank" rel="noreferrer">Мапа</a></li>
+          </ul>
+          {routeMeta && <p>{routeMeta}</p>}
+        </section>
+      </div>
+      <section className="customer-card order-facts-card"><h3>Деталі</h3><div className="facts-visual-grid">{detailFacts.map((fact, index) => <FactVisual key={fact.label} icon={fact.icon} label={fact.label} value={fact.value} tone={fact.tone} wide={detailFacts.length % 2 === 1 && index === detailFacts.length - 1}/>)}{order.cargoType && <FactVisual icon="edit" label="Що веземо" value={order.cargoType} tone="slate" wide/>}</div>{photoList.length > 0 && <div className="order-photo-grid">{photoList.map((photo) => <a href={photo} target="_blank" rel="noreferrer" key={photo}><img src={photo} alt="Фото вантажу"/></a>)}</div>}</section>
     </div><aside>
       {currentStage === "completed" ? <section className="customer-card completed-order-summary"><span><VIcon name="check" size={26}/></span><h3>Замовлення виконано</h3><p>Вантаж передано замовнику, оплату підтверджено.</p></section>
       : currentStage === "active" ? <section className="customer-card distant-order-actions"><div className="proposal-form-head"><span><VIcon name="route"/></span><div><h3>Перевезення в роботі</h3><p>{statusAction ? "Оновіть етап виконання замовлення" : "Очікуємо підтвердження замовника"}</p></div></div>{statusAction ? <button className="customer-primary" onClick={() => setStatusConfirmAction(statusAction)} disabled={statusLoading}>{statusLoading ? "Оновлюємо..." : statusAction.label}</button> : <div className="status-wait-note">Ви повідомили про доставку. Замовник має підтвердити завершення.</div>}{statusError && <p className="customer-form-error">{statusError}</p>}</section>
       : profile && String(order.customerId ?? order.customer?.id) === String(profile.id) ? <section className="customer-card">Не можна відгукуватися на власне замовлення</section>
       : myResponse && !proposal && !isLocal(order) ? <DriverNegotiationPanel key={`${myResponse.status || myResponse.id}-${myResponse.finalPriceOffer || ""}-${myResponse.customerCounterPrice || ""}`} order={order} response={myResponse} loading={negotiationLoading} error={negotiationError} onAccept={acceptCounterOffer} onReject={rejectCounterOffer} onCounter={submitDriverCounterOffer}/>
-      : !proposal ? <section className="customer-card driver-cta"><span><VIcon name="send" size={28}/></span><h3>Готові виконати замовлення?</h3><p>{isLocal(order) ? "Укажіть свою ставку, мінімальну кількість годин і час прибуття." : order.agreedPrice ? "Договірна ціна — вкажіть вашу пропозицію" : "Ціна встановлена замовником, змінити її не можна"}</p><a className="customer-primary" href={portalPath(`/driver/orders/${order.id}/proposal`)}>{!isLocal(order) && !order.agreedPrice ? "Відгукнутися" : "Запропонувати ціну"}</a><small>Замовник отримає пропозицію та підтвердить її</small></section>
-      : <form className="customer-card proposal-form" onSubmit={submitProposal}><div className="proposal-form-head"><span><VIcon name="send"/></span><div><h3>Дані для пропозиції</h3><p>Умови, які побачить замовник</p></div></div>{isLocal(order) ? <><label>Ставка, грн/год<input name="hourlyRate" type="number" min="1" value={hourlyRate} onChange={(event) => setHourlyRate(event.target.value)} required/></label><label>Мінімум годин<input name="minHours" type="number" min="1" step="0.5" value={minHours} onChange={(event) => setMinHours(event.target.value)} required/></label><fieldset><legend>Час прибуття</legend><div className="arrival-options"><label><input name="arrivalEta" value="UP_TO_15_MIN" type="radio"/>до 15 хв</label><label><input name="arrivalEta" value="UP_TO_30_MIN" type="radio" defaultChecked/>до 30 хв</label><label><input name="arrivalEta" value="UP_TO_1_HOUR" type="radio"/>до 1 год</label><label><input name="arrivalEta" value="SEVERAL_HOURS" type="radio"/>кілька годин</label><label><input name="arrivalEta" value="AT_APPOINTED_TIME" type="radio"/>на призначений час</label></div></fieldset></> : <>{order.agreedPrice && <label>Фінальна ціна, грн<input name="finalPrice" type="number" min="0.01" step="0.01" value={proposalPrice} onChange={(event) => setPriceDraft({ orderId: order.id, value: event.target.value })} required aria-describedby="proposal-price-hint"/></label>}<p id="proposal-price-hint" className="proposal-price-hint">{order.agreedPrice ? "Договірна ціна — вкажіть вашу пропозицію" : "Ціна встановлена замовником, змінити її не можна"}</p><label className="checkbox-line"><input name="immediateConfirm" type="checkbox"/> Підтвердити відразу</label></>}<div className="proposal-total"><span>{isLocal(order) ? "Разом за мінімальний час" : order.agreedPrice ? "Пропозиція водія" : "Ціна замовника"}</span><strong>{isLocal(order) ? localProposalTotal(hourlyRate, minHours) : price}</strong></div>{formError && <p className="customer-form-error">{formError}</p>}<button className="customer-primary" disabled={submitting}>{submitting ? "Надсилання..." : !isLocal(order) && !order.agreedPrice ? "Відгукнутися" : "Запропонувати ціну"}</button><small>Замовник отримає пропозицію та підтвердить її</small></form>}
+      : <form className="customer-card proposal-form compact-proposal" onSubmit={submitProposal}><div className="proposal-form-head"><span><VIcon name="send"/></span><div><h3>Ваша пропозиція</h3><p>{isLocal(order) ? "Ставка, мінімум годин і час прибуття" : order.agreedPrice ? "Вкажіть суму, за яку виконаєте замовлення" : "Відгукніться за ціною замовника"}</p></div></div>{isLocal(order) ? <><label>Ставка, грн/год<input name="hourlyRate" type="number" min="1" value={hourlyRate} onChange={(event) => setHourlyRate(event.target.value)} required/></label><label>Мінімум годин<input name="minHours" type="number" min="1" step="0.5" value={minHours} onChange={(event) => setMinHours(event.target.value)} required/></label><fieldset><legend>Час прибуття</legend><div className="arrival-options"><label><input name="arrivalEta" value="UP_TO_15_MIN" type="radio"/>до 15 хв</label><label><input name="arrivalEta" value="UP_TO_30_MIN" type="radio" defaultChecked/>до 30 хв</label><label><input name="arrivalEta" value="UP_TO_1_HOUR" type="radio"/>до 1 год</label><label><input name="arrivalEta" value="SEVERAL_HOURS" type="radio"/>кілька годин</label><label><input name="arrivalEta" value="AT_APPOINTED_TIME" type="radio"/>на призначений час</label></div></fieldset></> : <>{order.agreedPrice && <label>Фінальна ціна, грн<input name="finalPrice" type="number" min="0.01" step="0.01" value={proposalPrice} onChange={(event) => setPriceDraft({ orderId: order.id, value: event.target.value })} required aria-describedby="proposal-price-hint"/></label>}<p id="proposal-price-hint" className="proposal-price-hint">{order.agreedPrice ? "Договірна ціна — вкажіть вашу пропозицію" : "Ціна встановлена замовником, змінити її не можна"}</p></>}{(isLocal(order) || !order.agreedPrice) && <div className="proposal-total"><span>{isLocal(order) ? "Разом за мінімальний час" : order.agreedPrice ? "Пропозиція водія" : "Ціна замовника"}</span><strong>{isLocal(order) ? localProposalTotal(hourlyRate, minHours) : price}</strong></div>}{formError && <p className="customer-form-error">{formError}</p>}<div className="proposal-buttons">{!isLocal(order) && <button className="outline-action" type="submit" value="immediate" disabled={submitting}>Підтвердити відразу</button>}<button className="customer-primary" disabled={submitting}>{submitting ? "Надсилання..." : !isLocal(order) && !order.agreedPrice ? "Відгукнутися" : "Запропонувати ціну"}</button></div><small>{isLocal(order) ? "Замовник отримає пропозицію та підтвердить її" : "«Підтвердити відразу» — ви готові виконати замовлення без попередньої розмови із замовником."}</small></form>}
       <OrderReceivedRatingCard rating={order.receivedRating} label="Оцінка від замовника"/>
       <DriverRatingCard order={order} customer={customer}/>
     </aside></div>

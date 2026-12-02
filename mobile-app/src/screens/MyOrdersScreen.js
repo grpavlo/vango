@@ -7,15 +7,13 @@ import {
   Pressable,
   SafeAreaView,
   ScrollView,
-  Linking,
   Alert,
 } from "react-native";
-import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
 import { KeyboardAwareFlatList } from "react-native-keyboard-aware-scroll-view";
 import { colors } from "../components/Colors";
 import AppButton from "../components/AppButton";
-import AppInput from "../components/AppInput";
+import { customerFinishWaitText, formatMoneyUah, interestedDriversText, orderDisplayNumber } from "../format";
 import { apiFetch, HOST_URL } from "../api";
 import { useAuth } from "../AuthContext";
 import OrderCardSkeleton from "../components/OrderCardSkeleton";
@@ -28,35 +26,29 @@ import DriverCompletionCelebration, {
   getOrderCompletionEarnings,
 } from "../components/DriverCompletionCelebration";
 import HeaderActions from "../components/HeaderActions";
-
-const statusLabels = {
-  CREATED: "Створено",
-  ACCEPTED: "Водій в дорозі",
-  IN_PROGRESS: "Водій отримав вантаж",
-  DELIVERED: "Доставлено",
-  COMPLETED: "Виконано",
-  PENDING: "Очікує підтвердження",
-  PENDING_CONFIRM: "Очікує підтвердження",
-  DISCUSSING: "Ведеться обговорення",
-  CANCELLED: "Скасовано",
-  REJECTED: "Відмовлено",
-};
+import { confirmDialog, infoDialog } from "../components/ConfirmDialog";
+import { useStatusConfirmSheet } from "../components/StatusConfirmSheet";
+import { patchOrderStatus } from "../orderStatusUpdate";
+import {
+  confirmDeliveryDialog,
+  deleteOrderDialog,
+  moveToHistoryDialog,
+} from "../orderDialogs";
+import StatusChip from "../components/StatusChip";
+import { getOrderStatusView } from "../orderStatus";
 
 const CUSTOMER_IN_PROGRESS_HISTORY_DELAY_MS = 3 * 24 * 60 * 60 * 1000;
-const MOVE_TO_HISTORY_TITLE =
-  "\u041f\u0435\u0440\u0435\u043c\u0456\u0441\u0442\u0438 \u0437\u0430\u043c\u043e\u0432\u043b\u0435\u043d\u043d\u044f \u0432 \u0456\u0441\u0442\u043e\u0440\u0456\u044e";
-const MOVE_TO_HISTORY_WAIT_TEXT =
-  "\u041a\u043d\u043e\u043f\u043a\u0430 \u043f\u0435\u0440\u0435\u043c\u0456\u0449\u0435\u043d\u043d\u044f \u0432 \u0456\u0441\u0442\u043e\u0440\u0456\u044e \u0437'\u044f\u0432\u0438\u0442\u044c\u0441\u044f";
+const MOVE_TO_HISTORY_TITLE = "Завершити замовлення";
 
 export default function MyOrdersScreen({ navigation, route }) {
   const { token, role } = useAuth();
+  const { sheet: statusSheet, requestStatusChange } = useStatusConfirmSheet({ token });
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState("");
   const wsRef = useRef(null);
   const [filter, setFilter] = useState("active");
-  const [editedFinal, setEditedFinal] = useState({}); // { [orderId]: "12345" }
   const [tabsViewportWidth, setTabsViewportWidth] = useState(0);
   const [tabsContentWidth, setTabsContentWidth] = useState(0);
   const [tabsScrollX, setTabsScrollX] = useState(0);
@@ -172,197 +164,38 @@ export default function MyOrdersScreen({ navigation, route }) {
     ws.onerror = (e) => console.log("ws error", e.message);
   }
 
-  function openDriverProfile(driverData) {
-    if (!driverData) return;
-    const params = { driver: driverData };
-    const level1 =
-      typeof navigation?.getParent === "function"
-        ? navigation.getParent()
-        : null;
-    const level2 =
-      typeof level1?.getParent === "function" ? level1.getParent() : null;
-    (level2 || level1 || navigation)?.navigate?.("DriverProfile", params);
+
+  function confirmAction(options) {
+    return confirmDialog(options);
   }
-  async function cancelReserve(id) {
+
+  async function updateStatus(id, status) {
     try {
-      await apiFetch(`/orders/${id}/cancel-reserve`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      load();
-    } catch (err) {
-      console.log(err);
-    }
-  }
-
-  async function confirmDriver(id) {
-    try {
-      await apiFetch(`/orders/${id}/confirm-driver`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      load();
-    } catch (err) {
-      console.log(err);
-    }
-  }
-
-  async function rejectDriver(id) {
-    try {
-      await apiFetch(`/orders/${id}/reject-driver`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      load();
-    } catch (err) {
-      console.log(err);
-    }
-  }
-  function confirmFinalPriceModal(order) {
-    const fp = Number(order.finalPrice);
-    const priceText = Number.isFinite(fp) ? `${Math.round(fp)} грн` : "—";
-    return new Promise((resolve) => {
-      Alert.alert("Підтвердити фінальну ціну?", `Фінальна ціна: ${priceText}`, [
-        {
-          text: "Відхилити",
-          style: "destructive",
-          onPress: () => resolve(false),
-        },
-        { text: "Скасувати", onPress: () => resolve(null) },
-        { text: "Прийняти", onPress: () => resolve(true) },
-      ]);
-    });
-  }
-
-  async function handleConfirmOrReject(order) {
-    const choice = await confirmFinalPriceModal(order);
-    if (choice === true) {
-      await confirmDriver(order.id);
-    } else if (choice === false) {
-      await rejectDriver(order.id);
-    }
-    // choice === null → нічого не робимо
-  }
-
-  function confirmAction(message) {
-    return new Promise((resolve) => {
-      Alert.alert("Підтвердження", message, [
-        { text: "Скасувати", onPress: () => resolve(false) },
-        { text: "OK", onPress: () => resolve(true) },
-      ]);
-    });
-  }
-
-  async function updateStatus(id, status, options = {}) {
-    try {
-      const headers = { Authorization: `Bearer ${token}` };
-      let body;
-      const photoUris = Array.isArray(options.photoUris)
-        ? options.photoUris.filter(Boolean)
-        : options.photoUri
-        ? [options.photoUri]
-        : [];
-      if (photoUris.length > 0) {
-        const fd = new FormData();
-        fd.append("status", status);
-        photoUris.forEach((uri, index) => {
-          const filenameFromUri = uri.split("/").pop() || `photo-${Date.now()}-${index + 1}.jpg`;
-          const extMatch = /\.(\w+)$/.exec(filenameFromUri);
-          const normalizedName = extMatch ? filenameFromUri : `${filenameFromUri}.jpg`;
-          const ext = (extMatch ? extMatch[1] : "jpg").toLowerCase();
-          const mime =
-            ext === "jpg" || ext === "jpeg" ? "image/jpeg" : `image/${ext || "jpeg"}`;
-          const fieldName = photoUris.length === 1 ? "statusPhoto" : "statusPhotos";
-          fd.append(fieldName, { uri, name: normalizedName, type: mime });
-        });
-        body = fd;
-      } else {
-        body = JSON.stringify({ status });
-      }
-      const updated = await apiFetch(`/orders/${id}/status`, {
-        method: "PATCH",
-        headers,
-        body,
-      });
+      const updated = await patchOrderStatus({ id, status, token });
       load();
       return updated;
     } catch (err) {
       console.log(err);
-      Alert.alert("Помилка", err?.message || "Не вдалося оновити статус");
+      infoDialog({
+        title: "Не вдалося оновити статус",
+        message: loadErrorMessage(err, "Спробуйте ще раз."),
+        tone: "error",
+      });
       return null;
     }
   }
 
-  function askPhotoPrompt(message) {
-    return new Promise((resolve) => {
-      Alert.alert("Фото вантажу", message, [
-        { text: "Пропустити", style: "cancel", onPress: () => resolve(false) },
-        { text: "Зробити фото", onPress: () => resolve(true) },
-      ]);
-    });
-  }
-
-  async function captureStatusPhotos() {
-    try {
-      const permission = await ImagePicker.requestCameraPermissionsAsync();
-      if (permission.status !== "granted") {
-        Alert.alert("Доступ до камери", "Надайте доступ до камери, щоб додати фото.");
-        return [];
-      }
-      const collected = [];
-      let keepCapturing = true;
-      while (keepCapturing) {
-        const result = await ImagePicker.launchCameraAsync({
-          quality: 0.5,
-        });
-        if (result.canceled) break;
-        const uri = result.assets?.[0]?.uri;
-        if (!uri) break;
-        collected.push(uri);
-        keepCapturing = await askAddMorePhotoPrompt();
-      }
-      return collected;
-    } catch (err) {
-      console.log(err);
-      Alert.alert("Помилка", "Не вдалося зробити фото.");
-      return [];
-    }
-  }
-
-  function askAddMorePhotoPrompt() {
-    return new Promise((resolve) => {
-      Alert.alert("Додати ще фото?", "Зробити додаткові фото вантажу", [
-        { text: "Ні", style: "cancel", onPress: () => resolve(false) },
-        { text: "Так", onPress: () => resolve(true) },
-      ]);
-    });
-  }
-
-  async function changeStatusWithOptionalPhoto(id, status, promptMessage) {
-    const wantsPhoto = await askPhotoPrompt(promptMessage);
-    if (wantsPhoto) {
-      const photoUris = await captureStatusPhotos();
-      if (photoUris.length > 0) {
-        return updateStatus(id, status, { photoUris });
-      }
-    }
-    return updateStatus(id, status);
-  }
-
-  async function markReceived(id) {
-    if (await confirmAction("Підтвердити отримання вантажу?")) {
-      await changeStatusWithOptionalPhoto(
-        id,
-        "IN_PROGRESS",
-        "Бажаєте додати фото отриманого вантажу?"
-      );
-    }
+  // One bottom sheet: confirm + optional photos; photos survive a failed upload.
+  async function markReceived(order) {
+    const updated = await requestStatusChange(order, "IN_PROGRESS");
+    if (updated) load();
   }
 
   function showCompletionCelebration(orderLike) {
     setCompletionCelebration({
       id: orderLike?.id ?? Date.now(),
       earnings: getOrderCompletionEarnings(orderLike),
+      rateOrder: orderLike,
     });
   }
 
@@ -378,30 +211,25 @@ export default function MyOrdersScreen({ navigation, route }) {
     if (!orderLike?.id || !toUserId) return;
     navigation.navigate("RateUser", {
       orderId: orderLike.id,
+      orderNumber: orderDisplayNumber(orderLike),
       toUserId,
       targetName: target?.name,
       targetRole,
     });
   }
 
-  async function markDelivered(orderOrId) {
-    const id = typeof orderOrId === "object" ? orderOrId?.id : orderOrId;
-    if (await confirmAction("Підтвердити передачу вантажу?")) {
-      const updated = await changeStatusWithOptionalPhoto(
-        id,
-        "DELIVERED",
-        "Бажаєте додати фото виданого вантажу?"
-      );
-      if (updated) {
-        showCompletionCelebration(updated || orderOrId);
-        openRateUser(updated || orderOrId, "CUSTOMER");
-      }
+  async function markDelivered(order) {
+    const updated = await requestStatusChange(order, "DELIVERED");
+    if (updated) {
+      load();
+      // Rating opens after the driver closes the celebration, not underneath it.
+      showCompletionCelebration(updated);
     }
   }
 
   async function confirmDelivery(orderOrId) {
     const id = typeof orderOrId === "object" ? orderOrId?.id : orderOrId;
-    if (await confirmAction("Підтвердити виконання замовлення?")) {
+    if (await confirmAction(confirmDeliveryDialog(typeof orderOrId === "object" ? orderOrId : id))) {
       const updated = await updateStatus(id, "COMPLETED");
       if (updated) {
         openRateUser(updated || orderOrId, "DRIVER");
@@ -411,7 +239,7 @@ export default function MyOrdersScreen({ navigation, route }) {
 
   async function moveOrderToHistory(orderOrId) {
     const id = typeof orderOrId === "object" ? orderOrId?.id : orderOrId;
-    if (await confirmAction("Перемістити замовлення в історію?")) {
+    if (await confirmAction(moveToHistoryDialog(typeof orderOrId === "object" ? orderOrId : id))) {
       const updated = await updateStatus(id, "COMPLETED");
       if (updated) {
         openRateUser(updated || orderOrId, "DRIVER");
@@ -423,11 +251,8 @@ export default function MyOrdersScreen({ navigation, route }) {
     navigation.navigate("EditOrder", { order });
   }
 
-  function confirmDelete(id) {
-    Alert.alert("Підтвердження", "Видалити замовлення?", [
-      { text: "Скасувати" },
-      { text: "OK", onPress: () => remove(id) },
-    ]);
+  async function confirmDelete(order) {
+    if (await confirmDialog(deleteOrderDialog(order))) remove(order.id);
   }
 
   async function remove(id) {
@@ -443,31 +268,6 @@ export default function MyOrdersScreen({ navigation, route }) {
     }
   }
 
-  //  async function cancelReserve() {
-  //   try {
-  //     await apiFetch(`/orders/${order.id}/cancel-reserve`, {
-  //       method: "POST",
-  //       headers: { Authorization: `Bearer ${token}` },
-  //     });
-  //     setReserved(false);
-  //     setPhone(null);
-  //     setCustomerName(null);
-  //     setReservedUntil(null);
-  //     setTimeLeft(null);
-  //     try {
-  //       const stored = await AsyncStorage.getItem("reservedPhones");
-  //       const map = stored ? JSON.parse(stored) : {};
-  //       if (map[order.id]) {
-  //         delete map[order.id];
-  //         await AsyncStorage.setItem("reservedPhones", JSON.stringify(map));
-  //       }
-  //     } catch {}
-  //     navigation.goBack();
-  //   } catch (err) {
-  //     console.log(err);
-  //   }
-  // }
-
   function openOrderDetail(item) {
     if (!item) return;
     const orderId = String(item.id);
@@ -479,6 +279,24 @@ export default function MyOrdersScreen({ navigation, route }) {
       console.log("mark updates seen from list error", err)
     );
     navigation.navigate("OrderDetail", { order: item, token });
+  }
+
+  function openPickupInMaps(item, query, city) {
+    openLocationInMaps({
+      address: query || item.pickupAddress,
+      city,
+      lat: item.pickupLat,
+      lon: item.pickupLon,
+    });
+  }
+
+  function openDropoffInMaps(item, query, city) {
+    openLocationInMaps({
+      address: query || item.dropoffAddress,
+      city,
+      lat: item.dropoffLat,
+      lon: item.dropoffLon,
+    });
   }
 
   function renderItem({ item }) {
@@ -501,303 +319,171 @@ export default function MyOrdersScreen({ navigation, route }) {
       item.dropoffLocation ||
       [dropoffAddress, dropoffCity].filter(Boolean).join(", ");
     const now = new Date(nowMs);
-    const reserved =
-      item.reservedBy &&
-      item.reservedUntil &&
-      new Date(item.reservedUntil) > now;
-    const pending = item.status === "PENDING";
-    const candidate =
-      item.driver || item.reservedDriver || item.candidateDriver;
-    const candidateTime =
-      item.candidateUntil || item.reservedUntil
-        ? Math.max(
-            0,
-            Math.ceil(
-              (new Date(item.candidateUntil || item.reservedUntil) - now) /
-                60000
-            )
-          )
-        : 0;
     const unreadUpdate = unreadUpdatesByOrder[String(item.id)] || {};
     const showStatusChangedBadge = filter === "active" && Boolean(unreadUpdate.status);
     const showNewPhotoBadge = filter === "active" && Boolean(unreadUpdate.photo);
     const canMoveToHistory = canCustomerMoveInProgressOrderToHistory(item, nowMs);
     const moveToHistoryWaitText = getMoveToHistoryWaitText(item, nowMs);
-    const orderPriceText = formatOrderPriceValue(item);
+    const statusView = getOrderStatusView(item, role, now);
+    const priceView = formatOrderPriceView(item);
+    const metaText = buildOrderMetaText(item);
     return (
       <TouchableOpacity
         onPress={() => openOrderDetail(item)}
         activeOpacity={0.8}
       >
         <View style={styles.card}>
-          {role === "CUSTOMER" && candidate && reserved && (
-            <TouchableOpacity
-              style={styles.candidateRow}
-              activeOpacity={0.7}
-              onPress={() =>
-                candidate.phone && Linking.openURL(`tel:${candidate.phone}`)
-              }
-            >
-              <View style={styles.candidateLeft}>
-                <TouchableOpacity
-                  onPress={() => openDriverProfile(candidate)}
-                  activeOpacity={0.8}
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                >
-                  <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>
-                      {candidate.name.charAt(0)}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-                <View style={styles.driverInfo}>
-                  <Text style={styles.driverName}>{candidate.name}</Text>
-                  {candidate.rating && (
-                    <View style={styles.driverMetricsRow}>
-                      <Ionicons name="star" size={15} color="#F59E0B" />
-                      <Text style={styles.driverRating}>{candidate.rating.toFixed(1)}</Text>
-                      <Ionicons
-                        name="checkmark-circle"
-                        size={15}
-                        color={colors.green}
-                        style={styles.driverCompletedIcon}
-                      />
-                      <Text style={styles.driverCompletedText}>
-                        {Math.max(0, Math.floor(Number(candidate.completedOrders) || 0))}
-                      </Text>
-                    </View>
-                  )}
-                  {false && candidate.rating && (
-                    <Text style={styles.driverRating}>
-                      Рейтинг: {candidate.rating.toFixed(1)}
-                    </Text>
-                  )}
-                </View>
-              </View>
-              <View style={styles.candidateRight}>
-                <Ionicons name="call" size={20} color={colors.green} />
-                <Text style={styles.timeLabel}>Буде {candidateTime} хв</Text>
-              </View>
-            </TouchableOpacity>
-          )}
-
-          <View style={styles.idRow}>
-            <Text style={styles.itemNumber}>№ {item.id}</Text>
-            {role === "CUSTOMER" && item.status === "CREATED" && (
-              <View style={styles.idActions}>
-                <TouchableOpacity onPress={() => editOrder(item)}>
-                  <Ionicons name="pencil" size={20} color={colors.green} />
-                </TouchableOpacity>
-                <TouchableOpacity
-                  onPress={() => confirmDelete(item.id)}
-                  style={{ marginLeft: 16 }}
-                >
-                  <Ionicons name="trash" size={20} color="#EF4444" />
-                </TouchableOpacity>
-              </View>
-            )}
-          </View>
-
-          <Text style={styles.field}>
-            <Text style={styles.fieldLabel}>Місто завантаження: </Text>
-            <Text style={{ fontWeight: "bold" }}>{pickupCity}</Text>
-          </Text>
-          <Text style={styles.field}>
-            <Text style={styles.fieldLabel}>Місто розвантаження: </Text>
-            <Text style={{ fontWeight: "bold" }}>{dropoffCity}</Text>
-          </Text>
-          <Text style={styles.field}>
-            <Text style={styles.fieldLabel}>Адреса розвантаження: </Text>
-            <Text style={{ fontWeight: "bold" }}>{dropoffCity}</Text>
-            {dropoffAddress ? `, ${dropoffAddress}` : ""}
-          </Text>
-          <View style={styles.mapRow}>
-            <TouchableOpacity
-              style={styles.mapChip}
-              activeOpacity={0.8}
-              onPress={() =>
-                openLocationInMaps({
-                  address: pickupQuery || item.pickupAddress,
-                  city: pickupCity,
-                  lat: item.pickupLat,
-                  lon: item.pickupLon,
-                })
-              }
-            >
-              <Ionicons name="navigate-outline" size={18} color={colors.orange} />
-              <Text style={styles.mapChipText}>Відкрити завантаження</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.mapChip}
-              activeOpacity={0.8}
-              onPress={() =>
-                openLocationInMaps({
-                  address: dropoffQuery || dropoffAddress,
-                  city: dropoffCity,
-                  lat: item.dropoffLat,
-                  lon: item.dropoffLon,
-                })
-              }
-            >
-              <Ionicons name="navigate-outline" size={18} color={colors.green} />
-              <Text style={styles.mapChipText}>Відкрити розвантаження</Text>
-            </TouchableOpacity>
-          </View>
-          <Text style={styles.field}>
-            <Text style={styles.fieldLabel}>Дата завантаження: </Text>
-            {formatLoadDateLocal(item)}
-          </Text>
-          <Text style={styles.field}>
-            <Text style={styles.fieldLabel}>Ціна:</Text>
-            <Text style={styles.info}> {orderPriceText}</Text>
-          </Text>
-          <Text style={styles.statusRow}>
-            <Text style={styles.fieldLabel}>Статус: </Text>
-            <Text style={styles.statusValue}>
-              {statusLabels[item.status] || item.status}
-            </Text>
-          </Text>
-          {(showStatusChangedBadge || showNewPhotoBadge) && (
-            <View style={styles.updateBadgesRow}>
+          <View style={styles.cardTop}>
+            <View style={styles.cardTopLeft}>
+              <StatusChip label={statusView.label} tone={statusView.tone} />
               {showStatusChangedBadge && (
-                <View style={styles.statusChangedBadge}>
-                  <Ionicons name="sync-outline" size={14} color="#9A3412" />
-                  <Text style={styles.statusChangedBadgeText}>Статус змінено</Text>
-                </View>
+                <Text style={styles.updateMark} accessibilityLabel="Статус оновився">
+                  ● Оновлено
+                </Text>
               )}
               {showNewPhotoBadge && (
-                <View style={styles.newPhotoBadge}>
-                  <Ionicons name="image-outline" size={14} color="#075985" />
-                  <Text style={styles.newPhotoBadgeText}>Додано нове фото</Text>
-                </View>
-              )}
-            </View>
-          )}
-          {role === "CUSTOMER" && item.status === "CREATED" && item.responseCount > 0 && (
-            <View style={styles.responseCountChip}>
-              <Ionicons name="people-outline" size={16} color="#065F46" />
-              <Text style={styles.responseCountText}>
-                {item.responseCount} {item.responseCount === 1 ? 'водій зацікавлений' : 'водіїв зацікавлені'}
-              </Text>
-            </View>
-          )}
-          {
-            // як у OrderDetailScreen: для Клієнта показуємо, коли замовлення створене і є резерв
-            ((item.status === "CREATED" && item.reservedBy) ||
-              // для Водія — коли резерв активний, немає driverId і це в роботі
-              (role === "DRIVER" && reserved && !item.driverId)) && (
-              <AppButton
-                key="cancel"
-                title="Відмінити резерв"
-                onPress={() => cancelReserve(item.id)}
-                variant="danger"
-              />
-            )
-          }
-          {/* Фінальна ціна: показувати і при RESERVED (CREATED+reserved), і при PENDING */}
-          {(role === "CUSTOMER" || role === "DRIVER") && (reserved || item.status === "PENDING") && (
-            <View style={styles.finalPriceRow}>
-              <Text style={styles.finalPriceLabel}>Фінальна ціна:</Text>
-              {role === "DRIVER" ? (
-                // Водій може редагувати фінальну ціну ТІЛЬКИ якщо agreedPrice === true
-                item.agreedPrice ? (
-                <>
-                  <AppInput
-                    style={styles.finalPriceInput}
-                    keyboardType="numeric"
-                    value={
-                      editedFinal[item.id] ??
-                      (item.finalPrice ? String(Math.round(item.finalPrice)) : "")
-                    }
-                    onChangeText={(v) =>
-                      setEditedFinal((prev) => ({
-                        ...prev,
-                        [item.id]: v.replace(/[^\d]/g, ""),
-                      }))
-                    }
-                    placeholder="Вкажіть суму"
-                  />
-
-                  <TouchableOpacity
-                    onPress={async () => {
-                      const val = editedFinal[item.id];
-                      if (!val) return;
-                      await apiFetch(`/orders/${item.id}/final-price`, {
-                        method: "POST",
-                        headers: { Authorization: `Bearer ${token}` },
-                        body: JSON.stringify({
-                          finalPrice: String(Math.round(Number(val))),
-                        }),
-                      });
-                      load();
-                    }}
-                    accessibilityLabel="Зберегти фінальну ціну"
-                  >
-                    <Ionicons name="save" size={22} color={colors.green} />
-                  </TouchableOpacity>
-                </>
-              ) : (
-                  // Показуємо фінальну ціну, але без можливості редагування
-                  <Text style={styles.finalPriceValue}>
-                    {item.finalPrice
-                      ? `${Math.round(Number(item.finalPrice))} грн`
-                      : item.price
-                      ? `${Math.round(Number(item.price))} грн`
-                      : "—"}
-                  </Text>
-                )
-              ) : (
-                <Text style={styles.finalPriceValue}>
-                  {item.finalPrice
-                    ? `${Math.round(Number(item.finalPrice))} грн`
-                    : item.price
-                    ? `${Math.round(Number(item.price))} грн`
-                    : "—"}
+                <Text style={styles.updateMark} accessibilityLabel="Додано нове фото">
+                  ● Нове фото
                 </Text>
               )}
             </View>
-          )}
+            <View style={styles.idActions}>
+              <Text style={styles.itemNumber}>№ {orderDisplayNumber(item)}</Text>
+              {role === "CUSTOMER" && item.status === "CREATED" && (
+                <>
+                  <TouchableOpacity
+                    onPress={() => editOrder(item)}
+                    style={styles.iconBtn}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityLabel="Редагувати замовлення"
+                  >
+                    <Ionicons name="pencil" size={20} color={colors.green} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => confirmDelete(item)}
+                    style={styles.iconBtn}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    accessibilityLabel="Видалити замовлення"
+                  >
+                    <Ionicons name="trash-outline" size={20} color={colors.danger} />
+                  </TouchableOpacity>
+                </>
+              )}
+            </View>
+          </View>
 
-          {/* Кнопки підтвердження лише у PENDING */}
-          {role === "CUSTOMER" && item.status === "PENDING" && (
-            <View style={styles.actionRow}>
+          <View style={styles.routeHeader}>
+            <Text style={styles.routeTitle}>
+              {pickupCity || "—"} → {dropoffCity || "—"}
+            </Text>
+            <Text style={[styles.priceValue, priceView.hint && styles.priceHint]}>
+              {priceView.text}
+            </Text>
+          </View>
+
+          <View style={styles.routeList}>
+            <TouchableOpacity
+              style={styles.routePoint}
+              activeOpacity={0.7}
+              disabled={!pickupQuery}
+              onPress={() => openPickupInMaps(item, pickupQuery, pickupCity)}
+              accessibilityLabel="Відкрити адресу завантаження на мапі"
+            >
+              <View style={[styles.routeDot, styles.routeDotFrom]} />
+              <Text style={styles.routeAddress} numberOfLines={2}>
+                {pickupAddress || pickupCity || "Адресу не вказано"}
+              </Text>
+              {pickupQuery ? (
+                <Ionicons
+                  name="navigate-circle-outline"
+                  size={22}
+                  color={colors.green}
+                  style={styles.routeMapIcon}
+                />
+              ) : null}
+            </TouchableOpacity>
+            <View style={styles.routeConnector} />
+            <TouchableOpacity
+              style={styles.routePoint}
+              activeOpacity={0.7}
+              disabled={!dropoffQuery}
+              onPress={() => openDropoffInMaps(item, dropoffQuery, dropoffCity)}
+              accessibilityLabel="Відкрити адресу розвантаження на мапі"
+            >
+              <View style={[styles.routeDot, styles.routeDotTo]} />
+              <Text style={styles.routeAddress} numberOfLines={2}>
+                {dropoffAddress || dropoffCity || "Адресу не вказано"}
+              </Text>
+              {dropoffQuery ? (
+                <Ionicons
+                  name="navigate-circle-outline"
+                  size={22}
+                  color={colors.orange}
+                  style={styles.routeMapIcon}
+                />
+              ) : null}
+            </TouchableOpacity>
+          </View>
+
+          {metaText ? <Text style={styles.metaLine}>{metaText}</Text> : null}
+
+          {role === "CUSTOMER" && item.status === "CREATED" && item.responseCount > 0 && (
+            <View style={styles.responsesBlock}>
+              <View style={styles.responseCountChip}>
+                <Ionicons name="people-outline" size={16} color="#065F46" />
+                <Text style={styles.responseCountText}>
+                  {interestedDriversText(item.responseCount)}
+                </Text>
+              </View>
               <AppButton
-                title="Прийняти"
-                onPress={() => handleConfirmOrReject(item)}
-                style={styles.smallBtn}
-              />
-              <AppButton
-                title="Відхилити"
-                color="#EF4444"
-                onPress={() => rejectDriver(item.id)}
-                style={styles.smallBtn}
+                title={`Переглянути пропозиції (${item.responseCount})`}
+                onPress={() => openOrderDetail(item)}
+                size="small"
+                style={styles.actionTop}
               />
             </View>
           )}
 
-          {role === "DRIVER" && item.status === "ACCEPTED" && (
-            <AppButton
-              title="Отримав вантаж"
-              onPress={() => markReceived(item.id)}
-            />
-          )}
-          {role === "DRIVER" && item.status === "IN_PROGRESS" && (
-            <AppButton
-              title="Віддав вантаж"
-              onPress={() => markDelivered(item)}
-            />
+          {role === "DRIVER" && ["ACCEPTED", "IN_PROGRESS"].includes(item.status) && (
+            <View style={styles.actionRow}>
+              <AppButton
+                title={item.status === "ACCEPTED" ? "Вантаж отримано" : "Вантаж доставлено"}
+                onPress={() =>
+                  item.status === "ACCEPTED" ? markReceived(item) : markDelivered(item)
+                }
+                fullWidth={false}
+                style={styles.primaryAction}
+              />
+              <AppButton
+                title="Маршрут"
+                variant="secondary"
+                fullWidth={false}
+                accessibilityLabel={
+                  item.status === "ACCEPTED"
+                    ? "Маршрут до місця завантаження"
+                    : "Маршрут до місця розвантаження"
+                }
+                onPress={() =>
+                  item.status === "ACCEPTED"
+                    ? openPickupInMaps(item, pickupQuery, pickupCity)
+                    : openDropoffInMaps(item, dropoffQuery, dropoffCity)
+                }
+              />
+            </View>
           )}
           {role === "CUSTOMER" && item.status === "DELIVERED" && (
             <AppButton
               title="Підтвердити доставку"
               onPress={() => confirmDelivery(item)}
+              style={styles.actionTop}
             />
           )}
           {canMoveToHistory && (
             <AppButton
               title={MOVE_TO_HISTORY_TITLE}
               onPress={() => moveOrderToHistory(item)}
-              color="#6B7280"
+              variant="secondary"
+              style={styles.actionTop}
             />
           )}
           {!canMoveToHistory && moveToHistoryWaitText && (
@@ -858,11 +544,7 @@ export default function MyOrdersScreen({ navigation, route }) {
     if (!Number.isFinite(inProgressAtMs) || inProgressAtMs <= 0) return "";
     const remainingMs = CUSTOMER_IN_PROGRESS_HISTORY_DELAY_MS - (currentTimeMs - inProgressAtMs);
     if (remainingMs <= 0) return "";
-    const remainingHours = Math.ceil(remainingMs / (60 * 60 * 1000));
-    if (remainingHours >= 24) {
-      return `${MOVE_TO_HISTORY_WAIT_TEXT} через ${Math.ceil(remainingHours / 24)} дн.`;
-    }
-    return `${MOVE_TO_HISTORY_WAIT_TEXT} через ${remainingHours} год.`;
+    return customerFinishWaitText(remainingMs, currentTimeMs - inProgressAtMs);
   }
 
   function getSortTimeMs(order, currentFilter) {
@@ -954,11 +636,16 @@ export default function MyOrdersScreen({ navigation, route }) {
     return o.status === "CREATED" && !o.reservedBy && !hasActiveResponses;
   }).length;
 
+  // Once per role, after the first load: a customer with nothing in progress lands on
+  // "Створено". Later taps on "В роботі" must stay there and show its empty state.
+  const autoTabRoleRef = useRef(null);
   useEffect(() => {
+    if (loading || orders.length === 0 || autoTabRoleRef.current === role) return;
+    autoTabRoleRef.current = role;
     if (role === "CUSTOMER" && filter === "active" && activeCount === 0 && postedCount > 0) {
       setFilter("posted");
     }
-  }, [role, filter, activeCount, postedCount]);
+  }, [role, loading, orders.length, filter, activeCount, postedCount]);
 
   const showTabsScrollTrack = tabsContentWidth > tabsViewportWidth + 1;
   const tabsThumbWidth = showTabsScrollTrack
@@ -989,6 +676,44 @@ export default function MyOrdersScreen({ navigation, route }) {
               {count}
             </Text>
           </View>
+        )}
+      </View>
+    );
+  }
+
+  function renderEmpty() {
+    if (loadError || loading) return null;
+    const isDriver = role === "DRIVER";
+    const content = {
+      active: isDriver
+        ? { icon: "car-outline", title: "Немає замовлень у роботі", text: "Знайдіть замовлення на мапі й відгукніться на нього." }
+        : { icon: "cube-outline", title: "Немає замовлень у роботі", text: "Тут з'являться замовлення, для яких ви обрали водія." },
+      posted: isDriver
+        ? { icon: "time-outline", title: "Немає відгуків", text: "Тут будуть замовлення, на які ви відгукнулися, поки замовник не підтвердить." }
+        : { icon: "document-text-outline", title: "Немає створених замовлень", text: "Створіть замовлення, і водії запропонують вам ціну." },
+      history: { icon: "archive-outline", title: "Історія порожня", text: "Тут будуть виконані та скасовані замовлення." },
+    }[filter] || null;
+    if (!content) return null;
+    const action =
+      filter === "history"
+        ? null
+        : isDriver
+          ? { title: "Шукати замовлення", onPress: () => navigation.navigate("All") }
+          : { title: "Створити замовлення", onPress: () => navigation.navigate("Create") };
+    return (
+      <View style={styles.emptyState}>
+        <View style={styles.emptyIcon}>
+          <Ionicons name={content.icon} size={30} color={colors.primary} />
+        </View>
+        <Text style={styles.emptyTitle}>{content.title}</Text>
+        <Text style={styles.emptyText}>{content.text}</Text>
+        {action && (
+          <AppButton
+            title={action.title}
+            onPress={action.onPress}
+            fullWidth={false}
+            style={styles.emptyAction}
+          />
         )}
       </View>
     );
@@ -1059,6 +784,7 @@ export default function MyOrdersScreen({ navigation, route }) {
         data={filtered}
         renderItem={renderItem}
         keyExtractor={(o) => o.id.toString()}
+        ListEmptyComponent={renderEmpty}
         onRefresh={refresh}
         refreshing={refreshing}
         contentContainerStyle={{ paddingBottom: 80 }}
@@ -1066,10 +792,15 @@ export default function MyOrdersScreen({ navigation, route }) {
         extraScrollHeight={120}
         enableOnAndroid
       />
+      {statusSheet}
       <DriverCompletionCelebration
         visible={Boolean(completionCelebration)}
         earnings={completionCelebration?.earnings}
-        onClose={() => setCompletionCelebration(null)}
+        onClose={() => {
+          const rateOrder = completionCelebration?.rateOrder;
+          setCompletionCelebration(null);
+          if (rateOrder) openRateUser(rateOrder, "CUSTOMER");
+        }}
       />
     </SafeAreaView>
   );
@@ -1077,12 +808,32 @@ export default function MyOrdersScreen({ navigation, route }) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, paddingHorizontal: 12 },
+  emptyState: { alignItems: "center", paddingHorizontal: 24, paddingTop: 56 },
+  emptyIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: colors.primary100,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 14,
+  },
+  emptyTitle: { fontSize: 18, fontWeight: "700", color: colors.text, textAlign: "center" },
+  emptyText: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.textSecondary,
+    textAlign: "center",
+    marginTop: 6,
+    maxWidth: 300,
+  },
+  emptyAction: { marginTop: 18, paddingHorizontal: 28 },
   card: {
     backgroundColor: "#fff",
     borderRadius: 16,
-    paddingTop: 24,
-    paddingBottom: 20,
-    paddingHorizontal: 24,
+    paddingTop: 16,
+    paddingBottom: 16,
+    paddingHorizontal: 16,
     marginHorizontal: 12,
     marginVertical: 6,
     shadowColor: "#000",
@@ -1091,110 +842,81 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     elevation: 2,
   },
-  candidateRow: {
+  cardTop: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    backgroundColor: "#FFF8F3",
-    borderColor: "#FFF8F3",
-    borderWidth: 1,
-    borderRadius: 12,
-    height: 56,
-    paddingHorizontal: 12,
-    marginBottom: 16,
+    gap: 8,
   },
-  candidateLeft: { flexDirection: "row", alignItems: "center" },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.green,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  avatarText: { color: "#fff", fontWeight: "bold", fontSize: 18 },
-  driverInfo: { marginLeft: 8 },
-  driverName: { fontSize: 16, fontWeight: "600", color: "#111827" },
-  driverMetricsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginTop: 2,
-  },
-  driverRating: {
-    marginLeft: 3,
-    fontSize: 14,
-    color: "#6B7280",
-    fontWeight: "700",
-  },
-  driverCompletedIcon: { marginLeft: 8 },
-  driverCompletedText: {
-    marginLeft: 3,
-    fontSize: 14,
-    color: colors.green,
-    fontWeight: "700",
-  },
-  candidateRight: { flexDirection: "row", alignItems: "center" },
-  timeLabel: { marginLeft: 4, fontSize: 14, color: "#EA580C" },
-  idRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 8,
-  },
-  idActions: { flexDirection: "row" },
-  itemNumber: { fontSize: 18, fontWeight: "600", color: "#111827" },
-  field: { marginTop: 4, fontSize: 15, color: "#111827" },
-  fieldLabel: { fontWeight: "600", color: "#374151" },
-  info: { color: "#111827" },
-  statusRow: { marginTop: 12, flexDirection: "row", alignItems: "center" },
-  statusValue: { fontWeight: "600", color: colors.green },
-  updateBadgesRow: {
-    marginTop: 8,
+  cardTopLeft: {
     flexDirection: "row",
     alignItems: "center",
     flexWrap: "wrap",
     gap: 8,
+    flexShrink: 1,
   },
-  statusChangedBadge: {
-    alignSelf: "flex-start",
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#FFEDD5",
-    borderColor: "#FDBA74",
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  statusChangedBadgeText: {
-    marginLeft: 6,
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#9A3412",
-  },
-  newPhotoBadge: {
-    alignSelf: "flex-start",
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "#E0F2FE",
-    borderColor: "#7DD3FC",
-    borderWidth: 1,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  newPhotoBadgeText: {
-    marginLeft: 6,
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#075985",
-  },
-  actionRow: {
+  updateMark: { fontSize: 12, fontWeight: "600", color: "#1D5FC4" },
+  idActions: { flexDirection: "row", alignItems: "center" },
+  iconBtn: { marginLeft: 16 },
+  itemNumber: { fontSize: 13, fontWeight: "500", color: "#6B7280" },
+  routeHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
-    marginTop: 8,
+    alignItems: "flex-start",
+    gap: 12,
+    marginTop: 12,
   },
-  smallBtn: { flex: 1, marginHorizontal: 4 },
+  routeTitle: {
+    flex: 1,
+    fontSize: 19,
+    lineHeight: 24,
+    fontWeight: "800",
+    color: "#111827",
+  },
+  priceValue: {
+    fontSize: 19,
+    lineHeight: 24,
+    fontWeight: "800",
+    color: "#111827",
+    textAlign: "right",
+    fontVariant: ["tabular-nums"],
+  },
+  priceHint: {
+    maxWidth: 120,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "600",
+    color: "#6B7280",
+  },
+  routeList: { marginTop: 10 },
+  routePoint: { flexDirection: "row", alignItems: "center", minHeight: 32 },
+  routeDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 2.5,
+    marginRight: 10,
+    backgroundColor: "#fff",
+  },
+  routeDotFrom: { borderColor: colors.green },
+  routeDotTo: { borderColor: colors.orange },
+  routeConnector: {
+    width: 2,
+    height: 6,
+    marginLeft: 4,
+    backgroundColor: "#E5E7EB",
+  },
+  routeAddress: { flex: 1, fontSize: 15, color: "#374151" },
+  routeMapIcon: { marginLeft: 8 },
+  metaLine: { marginTop: 8, fontSize: 13, color: "#6B7280" },
+  actionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 12,
+  },
+  primaryAction: { flex: 1 },
+  actionTop: { marginTop: 12 },
   filtersWrap: {
     marginTop: 12,
     marginBottom: 8,
@@ -1251,59 +973,7 @@ const styles = StyleSheet.create({
     borderColor: "rgba(255,255,255,0.45)",
   },
   activeFilterBadgeText: { color: "#fff" },
-  finalPriceRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    backgroundColor: "#F3FFF4",
-    borderColor: "#22C55E",
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    marginTop: 10,
-  },
-  finalPriceLabel: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#166534", // темно-зелений
-  },
-  finalPriceValue: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: "#16A34A", // зелений
-  },
-  finalPriceInput: {
-    borderWidth: 1,
-    borderColor: "#86EFAC",
-    borderRadius: 8,
-    backgroundColor: "#fff",
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    fontSize: 16,
-    fontWeight: "600",
-    minWidth: 100,
-    textAlign: "right",
-  },
-  mapRow: {
-    flexDirection: "row",
-    marginTop: 8,
-    marginBottom: 4,
-    justifyContent: "space-between",
-    gap: 8,
-  },
-  mapChip: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: "#F9FAFB",
-  },
-  mapChipText: { marginLeft: 6, fontWeight: "600", color: "#111827" },
+  responsesBlock: { marginTop: 4 },
   responseCountChip: {
     flexDirection: "row",
     alignItems: "center",
@@ -1361,12 +1031,39 @@ function shouldShowDriverProposedPrice(order) {
   );
 }
 
-function formatOrderPriceValue(order) {
+
+function formatOrderPriceView(order) {
   const price = Number(order?.price);
   if (shouldShowDriverProposedPrice(order)) {
-    return "\u043f\u0440\u043e\u043f\u043e\u043d\u0443\u0454\u0442\u044c\u0441\u044f \u0432\u043e\u0434\u0456\u0454\u043c";
+    return { text: "Ціну пропонує водій", hint: true };
   }
-  if (shouldShowAgreedPriceOnly(order)) return "Договірна";
-  if (!Number.isFinite(price)) return order?.agreedPrice ? "Договірна" : "—";
-  return `${Math.round(price)} грн${order?.agreedPrice ? " (Договірна)" : ""}`;
+  if (shouldShowAgreedPriceOnly(order) || (!Number.isFinite(price) && order?.agreedPrice)) {
+    return { text: "Договірна", hint: true };
+  }
+  if (!Number.isFinite(price)) return { text: "—", hint: true };
+  return { text: formatMoneyUah(price), hint: false };
+}
+
+function formatMeasure(value) {
+  const num = Number(String(value ?? "").replace(",", "."));
+  if (!Number.isFinite(num) || num <= 0) return "";
+  return String(Math.round(num * 100) / 100).replace(".", ",");
+}
+
+function buildOrderMetaText(order) {
+  const parts = [];
+  const timing = formatLoadDateLocal(order);
+  if (timing && timing !== "-") parts.push(timing);
+  const distance = Number(order?.distance);
+  if (Number.isFinite(distance) && distance > 0) {
+    parts.push(`≈ ${distance < 10 ? formatMeasure(distance) : Math.round(distance)} км`);
+  }
+  const weight = formatMeasure(order?.cargoWeight);
+  if (weight) parts.push(`${weight} кг`);
+  const volume = formatMeasure(order?.cargoVolume);
+  if (volume) parts.push(`${volume} м³`);
+  if (order?.payment === "card") parts.push("картка");
+  else if (order?.payment === "cash") parts.push("готівка");
+  if (order?.agreedPrice && Number(order?.price) > 0) parts.push("ціна договірна");
+  return parts.join(" · ");
 }

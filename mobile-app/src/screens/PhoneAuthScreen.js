@@ -27,6 +27,9 @@ import { useToast } from '../components/Toast';
 import { useAuth } from '../AuthContext';
 import { formatUaPhoneInput, isCompleteUaPhone } from '../phoneMask';
 import { loadErrorMessage } from "../loadError";
+import { formatPhone } from '../format';
+
+const RESEND_CODE_SECONDS = 60;
 
 function extractCodeFromText(text) {
   const match = text?.match(/\b(\d{6})\b/);
@@ -41,6 +44,14 @@ export default function PhoneAuthScreen({ navigation }) {
   const [step, setStep] = useState('phone'); // 'phone' | 'code'
   const [loading, setLoading] = useState(false);
   const [androidSmsHash, setAndroidSmsHash] = useState(null);
+  // Seconds until "Надіслати код ще раз" becomes available.
+  const [resendIn, setResendIn] = useState(0);
+
+  useEffect(() => {
+    if (resendIn <= 0) return undefined;
+    const timer = setTimeout(() => setResendIn((value) => value - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendIn]);
   const codeRef = useRef('');
 
   useEffect(() => {
@@ -96,6 +107,7 @@ export default function PhoneAuthScreen({ navigation }) {
         }),
       });
       setStep('code');
+      setResendIn(RESEND_CODE_SECONDS);
       if (data?.devCode) {
         setCode(String(data.devCode));
         toast.show(`Локальний код: ${data.devCode}`);
@@ -251,6 +263,7 @@ export default function PhoneAuthScreen({ navigation }) {
             </>
           ) : (
             <>
+              <AppText style={styles.sentTo}>Код надіслано на {formatPhone(phone)}</AppText>
               <AppText style={styles.label}>Код з SMS</AppText>
               <AppInput
                 value={code}
@@ -272,6 +285,19 @@ export default function PhoneAuthScreen({ navigation }) {
                 onPress={handleVerify}
                 disabled={loading}
               />
+              <TouchableOpacity
+                style={styles.resendLink}
+                onPress={handleSendCode}
+                disabled={loading || resendIn > 0}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: loading || resendIn > 0 }}
+              >
+                <AppText style={[styles.backLinkText, resendIn > 0 && styles.resendWaitText]}>
+                  {resendIn > 0
+                    ? `Надіслати код ще раз через 0:${String(resendIn).padStart(2, '0')}`
+                    : 'Надіслати код ще раз'}
+                </AppText>
+              </TouchableOpacity>
               <TouchableOpacity
                 style={styles.backLink}
                 onPress={() => setStep('phone')}
@@ -341,8 +367,21 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   backLink: {
-    marginTop: 20,
+    marginTop: 12,
     alignSelf: 'center',
+    paddingVertical: 6,
+  },
+  resendLink: {
+    marginTop: 16,
+    alignSelf: 'center',
+    paddingVertical: 6,
+  },
+  resendWaitText: { color: colors.gray600 },
+  sentTo: {
+    marginBottom: 12,
+    color: colors.textSecondary,
+    fontSize: 15,
+    textAlign: 'center',
   },
   backLinkText: {
     color: colors.primary,

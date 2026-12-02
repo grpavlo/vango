@@ -1105,3 +1105,543 @@ html.customer-dark .pac-item-query{color:#f5fff9}
 html.customer-dark .pac-matched{color:#6ef0a6}
 html.customer-dark .pac-icon{filter:invert(1) brightness(1.6)}
 @media(max-width:720px){.customer-mobile-nav .customer-nav span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}.customer-mobile-nav .customer-nav a,.customer-mobile-nav .customer-nav button{align-items:center;min-width:0;padding:0 4px}}
+/* Сповіщення за типами: такі самі кольори, як статус-чипи в застосунку. */
+.notification-list{gap:22px}
+.notification-day{display:grid;gap:10px}
+.notification-day>h3{margin:0;color:#6b7280;font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}
+.notification-item{min-height:0;align-items:start}
+.notification-item small{display:block;margin-top:3px;color:#6b7280}
+.notification-item.unread{border-color:#d1d5db;background:#fff}
+.notification-item>i{margin-top:6px;background:#1d5fc4}
+.notification-item>svg{align-self:center}
+.notification-item.kind-action .notification-icon{background:#fdefcf;color:#8a5200}
+.notification-item.kind-progress .notification-icon{background:#e1ecfb;color:#1d5fc4}
+.notification-item.kind-done .notification-icon{background:#e2f4e8;color:#15803d}
+.notification-item.kind-danger .notification-icon{background:#fde8e6;color:#c62828}
+.notification-item.kind-info .notification-icon{background:#edf0ee;color:#4b5563}
+.notification-item.kind-action.unread{border-color:#e0a73b}
+.notification-action{display:inline-flex;align-items:center;height:36px;margin-top:10px;padding:0 14px;border-radius:10px;background:#19aa56;color:#fff;font-size:13px;font-weight:700}
+html.customer-dark .notification-day>h3{color:#a8bbb3}
+html.customer-dark .notification-item.unread{background:#0f2019;border-color:#2a4038}
+html.customer-dark .notification-item.kind-action.unread{border-color:#b7852c}
+html.customer-dark .notification-item.kind-action .notification-icon{background:#3a2c12;color:#f0b35a}
+html.customer-dark .notification-item.kind-progress .notification-icon{background:#15294a;color:#8db8f5}
+html.customer-dark .notification-item.kind-done .notification-icon{background:#163d29;color:#65efa0}
+html.customer-dark .notification-item.kind-danger .notification-icon{background:#3d1c1a;color:#ff8a80}
+html.customer-dark .notification-item.kind-info .notification-icon{background:#1f2a26;color:#a8bbb3}
+
+/* ── Сторінка замовлення: заголовок, статус-чип, смуга етапів ── */
+.order-crumbs{display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:13px;color:#6b7678}
+.order-crumbs a{color:#12964a;font-weight:700;text-decoration:none}
+.order-crumbs a:hover{text-decoration:underline}
+.order-detail-head .order-head-main{min-width:0}
+.order-head-title{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.order-detail-head .order-head-title h2{margin:0;font-size:26px;line-height:1.2}
+.order-head-meta{margin:6px 0 0;color:#5f6b6d;font-size:14px}
+.order-detail-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
+.order-stage-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:99px;font-size:13px;font-weight:700;white-space:nowrap}
+.order-stage-chip::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.order-stage-chip.tone-neutral{background:#edf0ee;color:#4b5563}
+.order-stage-chip.tone-action{background:#fdefcf;color:#8a5200}
+.order-stage-chip.tone-progress{background:#e1ecfb;color:#1d5fc4}
+.order-stage-chip.tone-done{background:#e2f4e8;color:#15803d}
+.order-stage-chip.tone-danger{background:#fde8e6;color:#c62828}
+.order-stage-card{margin-bottom:20px;padding:18px 22px}
+.order-stages{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.order-stages li{position:relative;display:flex;align-items:flex-start;gap:10px;padding-top:14px;border-top:4px solid #e1e7e3;min-width:0}
+.order-stages li.done,.order-stages li.current{border-top-color:#19a957}
+.order-stages i{flex:0 0 auto;width:26px;height:26px;display:grid;place-items:center;border-radius:50%;background:#edf0ee;color:#6b7678;font-style:normal;font-size:12px;font-weight:800}
+.order-stages li.done i{background:#19a957;color:#fff}
+.order-stages li.current i{background:#e2f4e8;color:#0f8c46;box-shadow:0 0 0 2px #19a957 inset}
+.order-stages span{display:flex;flex-direction:column;min-width:0}
+.order-stages strong{font-size:14px;color:#6b7678;font-weight:600}
+.order-stages li.done strong,.order-stages li.current strong{color:#20292a;font-weight:700}
+.order-stages small{margin-top:2px;font-size:12px;color:#6b7678}
+.customer-dark .order-crumbs{color:#9fada5}
+.customer-dark .order-crumbs a{color:#73f3a8}
+.customer-dark .order-head-meta{color:#a8b4ae}
+.customer-dark .order-stage-chip.tone-neutral{background:#2a322e;color:#c4ccc8}
+.customer-dark .order-stage-chip.tone-action{background:#3a2c12;color:#f0b35a}
+.customer-dark .order-stage-chip.tone-progress{background:#102b4b;color:#83bdff}
+.customer-dark .order-stage-chip.tone-done{background:#173f2a;color:#63f0a0}
+.customer-dark .order-stage-chip.tone-danger{background:#3d1c1a;color:#ff8a80}
+.customer-dark .order-stages li{border-top-color:#2c3630}
+.customer-dark .order-stages li.done,.customer-dark .order-stages li.current{border-top-color:#2fbf6c}
+.customer-dark .order-stages i{background:#2a322e;color:#a8b4ae}
+.customer-dark .order-stages li.done i{background:#2fbf6c;color:#0b1a12}
+.customer-dark .order-stages li.current i{background:#173f2a;color:#73f3a8;box-shadow:0 0 0 2px #2fbf6c inset}
+.customer-dark .order-stages strong,.customer-dark .order-stages small{color:#9fada5}
+.customer-dark .order-stages li.done strong,.customer-dark .order-stages li.current strong{color:#e8eeea}
+@media (max-width:760px){
+  .order-detail-head{flex-direction:column;align-items:stretch}
+  .order-detail-actions{justify-content:flex-start}
+  .order-detail-head .order-head-title h2{font-size:21px}
+  .order-stages{grid-template-columns:1fr 1fr;gap:14px 12px}
+}
+
+/* ── Сторінка замовлення: водій і маршрут поруч ── */
+.order-summary-row{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}
+.order-summary-row>.customer-card{margin:0;padding:18px 20px}
+.order-card-label{display:block;margin-bottom:10px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#6b7678}
+.order-driver-row{display:flex;align-items:flex-start;gap:12px}
+.order-driver-row .mini-avatar{width:42px;height:42px;font-size:13px}
+.order-driver-row strong{display:block;font-size:16px;color:#20292a}
+.order-driver-row p{margin:3px 0 0;font-size:13px;color:#5f6b6d}
+.order-driver-row .order-driver-phone{font-variant-numeric:tabular-nums}
+.order-route-points{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.order-route-points li{position:relative;padding-left:22px;font-size:15px;font-weight:600;color:#20292a}
+.order-route-points li::before{content:"";position:absolute;left:0;top:4px;width:10px;height:10px;border-radius:50%;border:2.5px solid #19a957;background:#fff}
+.order-route-points li.to::before{border-color:#e2671a}
+.order-route-card p{margin:10px 0 0;font-size:13px;color:#5f6b6d}
+a.order-edit-open{text-decoration:none}
+.customer-dark .order-card-label{color:#9fada5}
+.customer-dark .order-driver-row strong,.customer-dark .order-route-points li{color:#e8eeea}
+.customer-dark .order-driver-row p,.customer-dark .order-route-card p{color:#a8b4ae}
+.customer-dark .order-route-points li::before{background:#111d18}
+@media (max-width:900px){.order-summary-row{grid-template-columns:1fr}}
+
+/* ── Пропозиції водіїв: таблиця для порівняння ── */
+.visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.driver-offers-live .offer-section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:12px}
+.driver-offers-live .offer-section-head h3{display:flex;align-items:center;gap:8px;margin:0;font-size:17px}
+.driver-offers-live .offer-section-head p{margin:4px 0 0;font-size:13px;color:#5f6b6d}
+.offer-count{min-width:24px;height:24px;padding:0 7px;display:inline-grid;place-items:center;border-radius:99px;background:#e2f4e8;color:#0f8c46;font-size:13px;font-weight:800}
+.offer-sort{display:flex;align-items:center;gap:8px;font-size:13px;color:#5f6b6d;white-space:nowrap}
+.offer-sort select{height:34px;padding:0 10px;border:1px solid #d9e2dd;border-radius:9px;background:#fff;color:#20292a;font:inherit;font-weight:600}
+.offer-table-wrap{overflow-x:auto}
+.offer-table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+.offer-table th{padding:8px 10px;text-align:left;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#6b7678;border-bottom:1px solid #e4e9e6;white-space:nowrap}
+.offer-table td{padding:12px 10px;border-bottom:1px solid #eef1ef;vertical-align:middle;color:#20292a}
+.offer-table tbody tr:last-child td{border-bottom:0}
+.offer-table tr.waiting td{background:#fffaf0}
+.offer-table tr.offer-extra td{padding-top:0;background:transparent}
+.offer-driver{display:flex;align-items:center;gap:10px;min-width:180px}
+.offer-driver strong{display:block;font-size:14px}
+.offer-driver small{display:block;margin-top:2px;font-size:12px;color:#5f6b6d}
+.offer-status{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:99px;background:#fdefcf;color:#8a5200;font-size:11px;font-style:normal;font-weight:700}
+.offer-total{font-size:15px;white-space:nowrap}
+.offer-badge{display:inline-block;margin-left:8px;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;white-space:nowrap;vertical-align:middle}
+.offer-badge.cheap{background:#e2f4e8;color:#15803d}
+.offer-badge.fast{background:#e1ecfb;color:#1d5fc4}
+.offer-row-actions{text-align:right;white-space:nowrap}
+.offer-row-actions .offer-choose{height:36px;padding:0 16px;font-size:13px}
+.offer-choose.secondary{display:inline-flex;align-items:center;border:1.5px solid #19a957;border-radius:10px;background:#fff;color:#0f8c46;font-weight:700;cursor:pointer}
+.offer-choose:disabled{opacity:.5;cursor:default}
+.offer-link{margin-left:6px;height:36px;padding:0 8px;border:0;background:transparent;color:#5f6b6d;font-size:13px;font-weight:600;cursor:pointer}
+.offer-link:hover{color:#20292a;text-decoration:underline}
+.offer-link.danger{color:#c62828}
+.customer-dark .driver-offers-live .offer-section-head p,.customer-dark .offer-sort,.customer-dark .offer-driver small{color:#a8b4ae}
+.customer-dark .offer-count{background:#173f2a;color:#63f0a0}
+.customer-dark .offer-sort select{background:#111d18;border-color:#2c3630;color:#e8eeea}
+.customer-dark .offer-table th{color:#9fada5;border-bottom-color:#2c3630}
+.customer-dark .offer-table td{color:#e8eeea;border-bottom-color:#232c27}
+.customer-dark .offer-table tr.waiting td{background:#2a2312}
+.customer-dark .offer-status{background:#3a2c12;color:#f0b35a}
+.customer-dark .offer-badge.cheap{background:#173f2a;color:#63f0a0}
+.customer-dark .offer-badge.fast{background:#102b4b;color:#83bdff}
+.customer-dark .offer-choose.secondary{background:transparent;border-color:#2fbf6c;color:#73f3a8}
+.customer-dark .offer-link{color:#a8b4ae}
+.customer-dark .offer-link.danger{color:#ff8a80}
+@media (max-width:760px){
+  .driver-offers-live .offer-section-head{flex-direction:column;align-items:flex-start}
+  .offer-table thead{display:none}
+  .offer-table,.offer-table tbody,.offer-table tr,.offer-table td{display:block;width:100%}
+  .offer-table tr{padding:12px 0;border-bottom:1px solid #eef1ef}
+  .offer-table tr.offer-extra{padding-top:0}
+  .offer-table td{padding:4px 0;border:0;display:flex;justify-content:space-between;gap:12px}
+  .offer-table td[data-label]::before{content:attr(data-label);color:#6b7678;font-size:13px}
+  .offer-table td[data-label="Водій"]::before{content:none}
+  .offer-row-actions{justify-content:flex-start;padding-top:8px}
+  .customer-dark .offer-table tr{border-bottom-color:#232c27}
+}
+
+/* ── Пропозиції водіїв: компактна форма «Інша ціна» ── */
+.offer-counter-inline{display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px 20px;margin:0 0 4px;padding:14px 16px;border:1px solid #f2dfb0;border-radius:12px;background:#fffaf0}
+.offer-counter-compare{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px 24px}
+.offer-counter-compare p,.offer-counter-compare label{margin:0;display:flex;flex-direction:column;gap:4px}
+.offer-counter-compare p span,.offer-counter-compare label>span:first-child{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#6b7678}
+.offer-counter-compare p strong{height:40px;display:flex;align-items:center;font-size:16px;color:#6b7678;text-decoration:line-through;text-decoration-thickness:1px}
+.offer-counter-input{display:flex;align-items:center;width:170px;height:40px;padding:0 12px;border:1.5px solid #19a957;border-radius:10px;background:#fff}
+.offer-counter-input input{flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;font:inherit;font-size:16px;font-weight:700;color:#20292a;-moz-appearance:textfield}
+.offer-counter-input input::-webkit-outer-spin-button,.offer-counter-input input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.offer-counter-input em{font-style:normal;color:#6b7678;font-size:14px}
+.offer-counter-compare small{height:40px;display:flex;align-items:center;font-size:13px;font-weight:700}
+.offer-counter-compare small.less{color:#15803d}
+.offer-counter-compare small.more{color:#a45a06}
+.offer-counter-hint{grid-column:1;margin:0;font-size:12px;color:#6b7678}
+.offer-counter-actions{grid-column:2;grid-row:1 / span 2;display:flex;align-items:center;gap:6px}
+.offer-counter-actions .offer-choose{height:38px;padding:0 18px;font-size:13px}
+.customer-dark .offer-counter-inline{background:#2a2312;border-color:#5a4520}
+.customer-dark .offer-counter-compare p span,.customer-dark .offer-counter-compare label>span:first-child,.customer-dark .offer-counter-hint,.customer-dark .offer-counter-input em{color:#a8b4ae}
+.customer-dark .offer-counter-compare p strong{color:#a8b4ae}
+.customer-dark .offer-counter-input{background:#111d18;border-color:#2fbf6c}
+.customer-dark .offer-counter-input input{color:#e8eeea}
+.customer-dark .offer-counter-compare small.less{color:#63f0a0}
+.customer-dark .offer-counter-compare small.more{color:#f0b35a}
+@media (max-width:760px){
+  .offer-counter-inline{grid-template-columns:1fr}
+  .offer-counter-actions{grid-column:1;grid-row:auto;justify-content:flex-end}
+  .offer-counter-input{width:100%}
+}
+
+/* ── Форма створення: одна мапа в закріпленому підсумку ── */
+.create-order-form.create-layout{grid-template-columns:minmax(0,1fr) 340px;align-items:start;gap:20px}
+.create-main{display:grid;gap:18px;min-width:0}
+.create-main>.customer-card{margin:0}
+.create-summary{position:sticky;top:16px;display:grid;gap:14px;margin:0;padding:20px}
+.create-summary h3{margin:0;font-size:17px}
+.create-summary-map{height:170px;border-radius:12px;overflow:hidden}
+.create-summary-map.placeholder{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:16px;border:1.5px dashed #d3ddd7;background:#f6f9f7;color:#6b7678;font-size:13px;text-align:center}
+.create-summary-rows{margin:0;display:grid;gap:10px}
+.create-summary-rows>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.create-summary-rows dt{font-size:13px;color:#6b7678}
+.create-summary-rows dd{margin:0;font-size:14px;font-weight:700;color:#20292a;text-align:right}
+.create-summary .submit-order{height:48px;font-size:14px}
+.create-summary-missing{margin:0;font-size:12.5px;color:#a45a06;text-align:center}
+.create-summary-missing.ready{color:#15803d}
+.place-map-toggle{margin-top:8px;padding:0;border:0;background:none;color:#12964a;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.place-map-toggle:hover{text-decoration:underline}
+.place-google-map.is-collapsed{display:none}
+.customer-dark .create-summary-map.placeholder{background:#111d18;border-color:#2c3630;color:#a8b4ae}
+.customer-dark .create-summary-rows dt{color:#9fada5}
+.customer-dark .create-summary-rows dd{color:#e8eeea}
+.customer-dark .create-summary-missing{color:#f0b35a}
+.customer-dark .create-summary-missing.ready{color:#63f0a0}
+.customer-dark .place-map-toggle{color:#73f3a8}
+@media (max-width:1100px){
+  .create-order-form.create-layout{grid-template-columns:1fr}
+  .create-summary{position:static}
+}
+
+/* ── Портал на телефоні: меню з підписами, один заголовок, картки замовлень ── */
+.customer-page-intro.actions-only{justify-content:flex-end;margin-bottom:16px}
+.orders-create-button{gap:8px}
+.order-row-v2 .order-row-main{min-width:0}
+.order-row-top{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
+.order-row-top small{font-size:12px;color:#6b7678}
+.order-row-v2 h3{margin:8px 0 0;font-size:16px;line-height:1.3;color:#20292a}
+.order-row-v2 .order-row-price strong{font-size:16px;font-variant-numeric:tabular-nums}
+.customer-dark .order-row-top small{color:#9fada5}
+.customer-dark .order-row-v2 h3{color:#e8eeea}
+/* Нижнє меню: підписи видно завжди, активний пункт — на зеленій «таблетці». */
+.customer-mobile-nav .customer-nav span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;font-size:11.5px;font-weight:600}
+.customer-mobile-nav .customer-nav a{align-items:center;min-width:0;padding:0 4px;color:#5f6b6d}
+.customer-mobile-nav .customer-nav a svg{width:40px;height:26px;padding:3px 9px;border-radius:13px;box-sizing:border-box}
+.customer-mobile-nav .customer-nav a.active{color:#0f8c46;font-weight:700}
+.customer-mobile-nav .customer-nav a.active svg{background:#e2f4e8}
+.customer-dark .customer-mobile-nav .customer-nav a{color:#a8b4ae}
+.customer-dark .customer-mobile-nav .customer-nav a.active{color:#73f3a8}
+.customer-dark .customer-mobile-nav .customer-nav a.active svg{background:#173f2a}
+@media(max-width:720px){
+  .customer-page-intro.actions-only{margin-bottom:12px}
+  .customer-page-intro.actions-only>.orders-create-button{width:auto;padding:0 16px;font-size:13px}
+  .orders-empty-card .created-order-row.order-row-v2{grid-template-columns:1fr auto;grid-template-areas:"main price" "meta1 meta1" "meta2 meta2";gap:6px 12px;align-items:start}
+  .orders-empty-card .created-order-row.order-row-v2>.order-row-main{grid-area:main}
+  .orders-empty-card .created-order-row.order-row-v2>div.order-row-price{display:block;grid-area:price;text-align:right}
+  .orders-empty-card .created-order-row.order-row-v2>div.order-row-price span{display:none}
+  .orders-empty-card .created-order-row.order-row-v2>div.order-row-meta{display:flex;gap:6px;align-items:baseline;font-size:13px}
+  .orders-empty-card .created-order-row.order-row-v2>div.order-row-meta:nth-of-type(2){grid-area:meta1}
+  .orders-empty-card .created-order-row.order-row-v2>div.order-row-meta:nth-of-type(3){grid-area:meta2}
+  .orders-empty-card .created-order-row.order-row-v2>div.order-row-meta span{color:#6b7678;font-size:12px}
+  .orders-empty-card .created-order-row.order-row-v2>div.order-row-meta strong{font-size:13px;font-weight:600}
+  .orders-empty-card .created-order-row.order-row-v2>svg{display:none}
+}
+.customer-mobile-nav .customer-nav{grid-template-columns:repeat(4,1fr)}
+
+/* ── Дрібніше: мінімальні розміри тексту на порталі (13–14 px) ── */
+.customer-shell .customer-sidebar .customer-nav a{font-size:14px}
+.customer-shell .customer-sidebar-foot strong{font-size:13px}
+.customer-shell .customer-sidebar-foot small{font-size:12px}
+.customer-shell .customer-topbar small{font-size:13px}
+.customer-shell .timeline strong{font-size:14px}
+.customer-shell .timeline small{font-size:12.5px}
+.customer-shell .form-section label,.customer-shell .order-edit-form label{font-size:13px}
+.customer-shell .section-heading p,.customer-shell .form-hint,.customer-shell .toggle-row small{font-size:13px}
+.customer-shell .place-picker-field>span,.customer-shell .create-address-grid label>span{font-size:13px}
+.customer-shell .place-map-caption{font-size:12.5px}
+.customer-shell .fact-visual span{font-size:12.5px}
+.customer-shell .fact-visual strong{font-size:14px}
+.customer-shell .customer-tabs button{font-size:14px}
+.customer-shell .created-order-row>div>span{font-size:12.5px}
+.customer-shell .created-order-row>div>strong{font-size:14px}
+.customer-shell .order-type-line small{font-size:12.5px}
+
+/* ── Налаштування: вихід і видалення акаунта ── */
+.settings-side .logout-button{background:#fff;color:#20292a;border:1px solid #d9e2dd;box-shadow:none}
+.settings-side .logout-button:hover{background:#f4f8f5}
+.customer-dark .settings-side .logout-button{background:transparent;color:#e8eeea;border-color:#2c3630}
+.account-danger-zone{margin-top:8px;padding:16px 18px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;border:1px solid #f5c6c2;background:#fff7f6}
+.account-danger-head{display:flex;align-items:center;gap:12px}
+.account-danger-head>span{width:36px;height:36px;display:grid;place-items:center;border-radius:10px;background:#fde8e6;color:#c62828}
+.account-danger-head strong{display:block;font-size:15px;color:#c62828}
+.account-danger-head p{margin:2px 0 0;font-size:13px;color:#5f6b6d}
+.account-danger-open{height:38px;padding:0 14px;border:1.5px solid #c62828;border-radius:10px;background:#fff;color:#c62828;font-size:13px;font-weight:700;cursor:pointer}
+.account-danger-open:hover{background:#fde8e6}
+.account-delete-dialog{width:min(520px,100%)}
+.account-delete-dialog p+p{margin-top:8px}
+.account-delete-note{font-weight:600}
+.account-delete-message{margin-top:10px !important;padding:10px 12px;border-radius:10px;background:#fde8e6;color:#9b1c1c !important;font-weight:600}
+.account-delete-orders{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}
+.account-delete-orders a{display:flex;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid #e4e9e6;border-radius:10px;color:#20292a;text-decoration:none;font-size:14px;font-weight:700}
+.account-delete-orders a:hover{border-color:#19a957}
+.account-delete-orders span{font-weight:500;color:#6b7678}
+.account-delete-dialog .system-modal-actions>a{grid-column:1/-1;height:46px;display:flex;align-items:center;justify-content:center;border-radius:11px;text-decoration:none;font-size:14px;font-weight:800}
+.customer-dark .account-danger-zone{background:#2a1517;border-color:#5b2a2d}
+.customer-dark .account-danger-head>span{background:#3d1c1a;color:#ff8a80}
+.customer-dark .account-danger-head strong{color:#ff8a80}
+.customer-dark .account-danger-head p{color:#a8b4ae}
+.customer-dark .account-danger-open{background:transparent;border-color:#ff8a80;color:#ff8a80}
+.customer-dark .account-delete-message{background:#3d1c1a;color:#ffb4ab !important}
+.customer-dark .account-delete-orders a{border-color:#2c3630;color:#e8eeea}
+.customer-dark .account-delete-orders span{color:#a8b4ae}
+
+/* ── Сторінка замовлення водія: посилання на мапу біля адрес ── */
+.order-route-points li{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.order-route-points li a{flex:0 0 auto;font-size:13px;font-weight:700;color:#12964a;text-decoration:none}
+.order-route-points li a:hover{text-decoration:underline}
+.customer-dark .order-route-points li a{color:#73f3a8}
+.order-driver-row .customer-phone-link{display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-size:14px;font-weight:700;color:#12964a;text-decoration:none}
+.customer-dark .order-driver-row .customer-phone-link{color:#73f3a8}
+
+/* ── Торг водія на порталі: як у застосунку ── */
+.negotiation-chip{align-self:flex-start;margin-bottom:12px}
+.driver-negotiation-card{display:flex;flex-direction:column}
+.negotiation-compare{padding:14px 16px;border:1px solid #f2dfb0;border-radius:12px;background:#fffaf0}
+.negotiation-compare-title{display:block;font-size:15px;color:#20292a}
+.negotiation-compare-row{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;margin-top:10px}
+.negotiation-compare-row p{margin:0;display:flex;flex-direction:column;gap:2px}
+.negotiation-compare-row p.theirs{align-items:flex-end}
+.negotiation-compare-row span{font-size:12px;color:#6b7678}
+.negotiation-compare-row s{font-size:16px;color:#6b7678}
+.negotiation-compare-row strong{font-size:22px;font-weight:800;color:#20292a;font-variant-numeric:tabular-nums}
+.negotiation-compare small{display:block;margin-top:8px;font-size:13px;color:#6b5a2e}
+.negotiation-hint{margin:10px 0 0;font-size:13px;color:#5f6b6d}
+.negotiation-actions.stacked{display:grid;gap:8px;margin-top:14px}
+.negotiation-actions.stacked>button{width:100%;height:44px}
+.negotiation-reject{justify-self:center}
+.driver-counter-inline{grid-template-columns:1fr;margin-top:12px}
+.driver-counter-inline .offer-counter-actions{grid-column:1;grid-row:auto;justify-content:flex-end}
+.driver-counter-inline .offer-counter-input{width:150px}
+.customer-dark .negotiation-compare{background:#2a2312;border-color:#5a4520}
+.customer-dark .negotiation-compare-title,.customer-dark .negotiation-compare-row strong{color:#e8eeea}
+.customer-dark .negotiation-compare-row span,.customer-dark .negotiation-compare-row s,.customer-dark .negotiation-hint{color:#a8b4ae}
+.customer-dark .negotiation-compare small{color:#f0b35a}
+
+/* ── Налаштування: ліва і права колонки однакової висоти (обидві ролі) ── */
+@media (min-width:981px){
+  .settings-grid{align-items:stretch}
+  .settings-grid>.profile-summary{margin:0;display:flex;flex-direction:column;justify-content:center}
+}
+
+/* ── Кабінет водія в тому самому стилі, що й кабінет замовника ── */
+@media (min-width:1001px){
+  .driver-sidebar nav a{font-size:14px}
+}
+.driver-sidebar nav a.active{background:#e4f8ec;color:#0f9449}
+html.customer-dark .driver-sidebar nav a.active{background:#163b28;color:#73f3a8}
+.driver-order-tabs button.active{background:#e4f8ec;color:#0f9449}
+.driver-order-tabs span{border:0;min-width:22px;width:auto;padding:0 6px;border-radius:99px;background:#eef1f0;color:#6b7678;font-size:12px}
+.driver-order-tabs button.active span{background:#19aa56;color:#fff}
+html.customer-dark .driver-order-tabs button.active{background:#163b28;color:#73f3a8}
+html.customer-dark .driver-order-tabs span{background:#2a322e;color:#c4ccc8}
+html.customer-dark .driver-order-tabs button.active span{background:#2fbf6c;color:#0b1a12}
+/* Мінімальні розміри тексту на сторінках водія, як у кабінеті замовника */
+.driver-sidebar .customer-sidebar-foot strong{font-size:13px}
+.driver-sidebar .customer-sidebar-foot small{font-size:12px}
+.driver-job-card p,.driver-job-card dt{font-size:13px}
+.driver-job-card dd{font-size:14px}
+/* Нижнє меню водія: як у замовника — підпис 11,5 px, активний значок на зеленій «таблетці» */
+.driver-mobile-nav .driver-main-nav a{font-size:11.5px;font-weight:600;color:#5f6b6d}
+.driver-mobile-nav .driver-main-nav a svg{width:40px;height:26px;padding:3px 9px;border-radius:13px;box-sizing:border-box}
+.driver-mobile-nav .driver-main-nav a.active{color:#0f8c46;font-weight:700}
+.driver-mobile-nav .driver-main-nav a.active svg{background:#e2f4e8}
+html.customer-dark .driver-mobile-nav .driver-main-nav a{color:#a8b4ae}
+html.customer-dark .driver-mobile-nav .driver-main-nav a.active{color:#73f3a8}
+html.customer-dark .driver-mobile-nav .driver-main-nav a.active svg{background:#173f2a}
+
+/* ── Порожні стани з кнопкою дії ── */
+.empty-state{display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;padding:44px 20px}
+.empty-state h3{margin:8px 0 0;font-size:18px}
+.empty-state p{margin:0;max-width:420px;font-size:14px;color:#5f6b6d}
+.empty-state-action{margin-top:14px;text-decoration:none}
+html.customer-dark .empty-state p{color:#a8b4ae}
+
+/* ── Однакова ширина робочої області в обох кабінетах ── */
+.customer-content,.driver-content{max-width:1260px;margin-left:auto;margin-right:auto}
+.customer-content:has(.support-grid.chat-mode),.driver-content:has(.support-grid.chat-mode){max-width:none}
+@media (min-width:1001px){ .driver-shell{grid-template-columns:252px 1fr} }
+
+/* ── Фільтр водія на порталі, як у застосунку ── */
+.driver-filter{padding:0;overflow:hidden;display:flex;flex-direction:column}
+.driver-filter-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;background:#19aa56;color:#fff}
+.driver-filter-head h2{margin:0;font-size:20px;color:#fff}
+.driver-filter-head>div{display:flex;align-items:center;gap:6px}
+.driver-filter-clear{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 13px;border-radius:16px;background:#fff;color:#0f8c46;font-size:13px;font-weight:700;text-decoration:none}
+.driver-filter-clear.idle{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);opacity:.75}
+.driver-filter-close{width:34px;height:34px;display:grid;place-items:center;color:#fff;border-radius:10px}
+.driver-filter-close:hover{background:rgba(255,255,255,.15)}
+.driver-filter-form{display:flex;flex-direction:column;margin:0;padding:0;gap:0}
+.driver-filter-body{padding:14px 16px;display:grid;gap:14px;background:#f1f6f2}
+.driver-filter-body fieldset{margin:0;padding:0;border:0;display:grid;gap:8px;min-width:0}
+.driver-filter-label{display:flex;align-items:center;gap:8px;padding:0;font-size:14px;font-weight:700;color:#20292a}
+.driver-filter-label small{font-weight:400;font-size:12.5px;color:#5f6b6d}
+.driver-filter-label>span{width:26px;height:26px;display:grid;place-items:center;border-radius:8px}
+.driver-filter-label .tone-blue{background:#e1ecfb;color:#1d5fc4}
+.driver-filter-label .tone-green{background:#dcfce7;color:#15803d}
+.driver-filter-label .tone-orange{background:#fde9da;color:#c2410c}
+.driver-filter-body input{background:#fff}
+.driver-filter-point{position:relative;display:block}
+.driver-filter-point::before{content:"";position:absolute;left:12px;top:50%;width:10px;height:10px;margin-top:-5px;border-radius:50%;border:2.5px solid #19a957;background:#fff;z-index:1}
+.driver-filter-point.to::before{border-color:#e2671a}
+.driver-filter-point input{width:100%;padding-left:32px;box-sizing:border-box}
+.driver-radius{display:grid;grid-template-columns:48px 1fr 48px;gap:8px}
+.driver-radius button{height:42px;border:1.5px solid #19a957;border-radius:11px;background:#dcfce7;color:#0f8c46;font-size:20px;font-weight:700;cursor:pointer}
+.driver-radius strong{height:42px;display:grid;place-items:center;border:1px solid #dde3df;border-radius:11px;background:#fff;font-size:17px}
+.driver-radius strong span{font-weight:400;color:#5f6b6d;font-size:14px}
+.driver-radius-presets{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.driver-radius-presets button{height:32px;border:1px solid #dde3df;border-radius:16px;background:#fff;color:#20292a;font-size:13px;font-weight:600;cursor:pointer}
+.driver-radius-presets button.active{background:#19aa56;border-color:#19aa56;color:#fff}
+.driver-saved-card{padding:10px 14px;border:1px solid #bfe5cb;border-radius:14px;background:#eaf7ee;display:grid;gap:4px}
+.driver-saved-link{display:flex;align-items:center;gap:10px;padding:4px 0 10px;border-bottom:1px solid #bfe5cb;color:#20292a;text-decoration:none}
+.driver-saved-link>span:nth-child(2){flex:1;display:flex;flex-direction:column}
+.driver-saved-link strong{font-size:14px}
+.driver-saved-link small{font-size:12.5px;color:#5f6b6d}
+.driver-saved-icon{width:32px;height:32px;display:grid;place-items:center;border-radius:16px;background:#fff;color:#16a34a;font-size:15px;flex:none}
+.driver-saved-icon.dashed{border:1.5px dashed #16a34a}
+.driver-save-search{display:flex;align-items:center;gap:10px;padding:6px 0 2px;border:0;background:none;color:#0f8c46;font:inherit;font-size:14px;font-weight:700;cursor:pointer;text-align:left}
+.driver-filter-foot{position:sticky;bottom:0;padding:12px 16px;border-top:1px solid #e1e7e3;background:#fff}
+.driver-filter-foot .customer-primary{width:100%;height:46px;font-size:14px}
+html.customer-dark .driver-filter-body{background:#0b1713}
+html.customer-dark .driver-filter-label{color:#e8eeea}
+html.customer-dark .driver-filter-label small,html.customer-dark .driver-saved-link small{color:#a8b4ae}
+html.customer-dark .driver-filter-body input,html.customer-dark .driver-radius strong,html.customer-dark .driver-radius-presets button{background:#111d18;border-color:#2c3630;color:#e8eeea}
+html.customer-dark .driver-radius button{background:#173f2a;border-color:#2fbf6c;color:#73f3a8}
+html.customer-dark .driver-radius-presets button.active{background:#2fbf6c;border-color:#2fbf6c;color:#0b1a12}
+html.customer-dark .driver-saved-card{background:#12261b;border-color:#2b4a38}
+html.customer-dark .driver-saved-link{color:#e8eeea;border-bottom-color:#2b4a38}
+html.customer-dark .driver-saved-icon{background:#0b1713}
+html.customer-dark .driver-save-search{color:#73f3a8}
+html.customer-dark .driver-filter-foot{background:#0f2019;border-top-color:#2a4038}
+
+.driver-radius strong{display:flex;align-items:center;justify-content:center;gap:4px}
+
+/* ── Пропозиція водія: одна компактна панель ── */
+.compact-proposal{display:grid;gap:12px}
+.compact-proposal .proposal-buttons{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.compact-proposal .proposal-buttons>button{height:46px;width:100%;font-size:14px}
+.compact-proposal .proposal-buttons>button:only-child{grid-column:1/-1}
+.compact-proposal>small{font-size:12.5px;color:#5f6b6d;line-height:1.4}
+.compact-proposal .proposal-price-hint{font-size:12.5px}
+html.customer-dark .compact-proposal>small{color:#a8b4ae}
+.compact-proposal .proposal-buttons{grid-template-columns:1fr}
+.compact-proposal .proposal-buttons>.customer-primary{order:-1}
+
+/* ── Пошук замовлень: мапа і список на всю доступну площу ── */
+@media (min-width:1101px){
+  .driver-content:has(.driver-map-layout){max-width:none}
+  .driver-map-toolbar{margin-bottom:14px}
+  .driver-map-layout{grid-template-columns:minmax(0,1fr) 440px;align-items:stretch}
+  .driver-map-canvas,.driver-map-canvas.google-map-shell{height:calc(100vh - 220px);min-height:520px;max-height:none}
+  .map-results{max-height:calc(100vh - 220px);min-height:520px}
+  .driver-map-layout>.map-side-panel{max-height:calc(100vh - 220px);min-height:520px;overflow:auto}
+}
+@media (min-width:1101px){
+  .map-results{display:flex;flex-direction:column;gap:14px;overflow:auto}
+  .map-results>*{flex:none}
+}
+
+/* ── Анкета водія на порталі: кроки й плитки фото ── */
+.driver-profile-steps{display:grid;gap:14px;max-width:920px}
+.profile-steps-bar{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.profile-steps-bar button{width:100%;padding:0;border:0;background:none;text-align:left;cursor:pointer;font:inherit}
+.profile-steps-bar i{display:block;height:5px;border-radius:3px;background:#dde3df;margin-bottom:8px}
+.profile-steps-bar li.done i,.profile-steps-bar li.current i{background:#19aa56}
+.profile-steps-bar span{font-size:13.5px;color:#6b7678}
+.profile-steps-bar li.current span{color:#20292a;font-weight:700}
+.profile-step-card{display:grid;gap:12px;padding:20px 22px}
+.profile-step-card h3{display:flex;align-items:center;gap:10px;margin:0;font-size:17px}
+.profile-step-card h3>span{width:32px;height:32px;display:grid;place-items:center;border-radius:10px;background:#e2f4e8;color:#0f8c46}
+.profile-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px}
+.profile-grid.three{grid-template-columns:repeat(3,1fr)}
+.profile-grid .wide{grid-column:1/-1}
+.profile-grid label,.profile-series label{display:grid;gap:6px;font-size:13px;font-weight:700;color:#3f4b4d}
+.profile-grid input:not([type=checkbox]),.profile-series input{height:44px;padding:0 12px;border:1px solid #d9e2dd;border-radius:10px;background:#fff;font:inherit;font-size:15px;font-weight:500;color:#20292a}
+.profile-grid input:disabled{background:#f1f4f2;color:#9aa5a0}
+.profile-check{display:flex !important;align-items:center;gap:8px;align-self:end;height:44px;font-weight:600 !important}
+.profile-check input{width:18px;height:18px;accent-color:#19aa56}
+.profile-docs{display:grid;gap:14px}
+.profile-series{display:grid;grid-template-columns:.6fr 1fr;gap:10px}
+.profile-hint{font-size:13px;color:#5f6b6d;line-height:1.45}
+.profile-photo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+.profile-photo-field{display:grid;gap:6px}
+.profile-photo-label{font-size:13px;font-weight:700;color:#3f4b4d}
+.profile-photo-label em{font-style:normal;font-weight:500;color:#6b7678}
+.profile-photo-field small{font-size:12.5px;color:#5f6b6d}
+.profile-photo-tile{position:relative;display:grid;place-items:center;min-height:96px;border:1.5px dashed #19a957;border-radius:12px;background:#fff;color:#0f8c46;font-size:14px;font-weight:700;cursor:pointer;overflow:hidden}
+.profile-photo-tile:hover{background:#f3fbf6}
+.profile-photo-tile input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.profile-photo-tile>span{display:inline-flex;align-items:center;gap:6px;pointer-events:none}
+.profile-photo-tile.filled{border-style:solid;min-height:150px;place-items:end stretch}
+.profile-photo-tile.filled img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.profile-photo-tile.filled>span{position:relative;justify-content:center;padding:8px;background:rgba(255,255,255,.92)}
+.profile-steps-foot{display:grid;gap:10px;padding:14px 18px;position:sticky;bottom:12px;z-index:2}
+.profile-steps-foot>div{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.profile-steps-foot .customer-primary{min-width:220px;height:46px;font-size:14px}
+.profile-step-error{display:flex;align-items:center;gap:8px;margin:0;padding:10px 12px;border-radius:10px;background:#fde8e6;color:#c62828;font-size:14px;font-weight:600}
+html.customer-dark .profile-steps-bar i{background:#2c3630}
+html.customer-dark .profile-steps-bar li.current span,html.customer-dark .profile-grid label,html.customer-dark .profile-series label,html.customer-dark .profile-photo-label{color:#e8eeea}
+html.customer-dark .profile-step-card h3>span{background:#173f2a;color:#73f3a8}
+html.customer-dark .profile-grid input:not([type=checkbox]),html.customer-dark .profile-series input{background:#111d18;border-color:#2c3630;color:#e8eeea}
+html.customer-dark .profile-photo-tile{background:#111d18;border-color:#2fbf6c;color:#73f3a8}
+html.customer-dark .profile-photo-tile.filled>span{background:rgba(11,23,19,.9)}
+html.customer-dark .profile-hint,html.customer-dark .profile-photo-field small{color:#a8b4ae}
+html.customer-dark .profile-step-error{background:#3d1c1a;color:#ff8a80}
+@media (max-width:720px){
+  .profile-grid,.profile-grid.three{grid-template-columns:1fr}
+  .profile-steps-bar span{font-size:12px}
+  .profile-steps-foot .customer-primary{min-width:0;flex:1}
+}
+.profile-steps-foot .offer-link{display:inline-flex;align-items:center;height:46px;margin:0;text-decoration:none}
+.profile-photo-field{align-content:start}
+.profile-step-card>.profile-photo-field{max-width:340px}
+.profile-docs .profile-step-card{grid-template-columns:repeat(2,minmax(0,340px));column-gap:16px}
+.profile-docs .profile-step-card>h3,.profile-docs .profile-step-card>.profile-series,.profile-docs .profile-step-card>.profile-hint{grid-column:1/-1}
+.profile-docs .profile-step-card>.profile-series{max-width:696px}
+@media (max-width:720px){.profile-docs .profile-step-card{grid-template-columns:1fr}.profile-step-card>.profile-photo-field{max-width:none}}
+
+/* ── Фото вантажу: більші мініатюри, видно, що їх можна відкрити ── */
+.order-photo-grid{grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.order-photo-grid a{position:relative;cursor:zoom-in;transition:border-color .15s}
+.order-photo-grid a:hover{border-color:#19a957}
+.order-photo-grid a::after{content:"Відкрити";position:absolute;right:8px;bottom:8px;padding:3px 8px;border-radius:99px;background:rgba(0,0,0,.55);color:#fff;font-size:12px;font-weight:600;opacity:0;transition:opacity .15s}
+.order-photo-grid a:hover::after,.order-photo-grid a:focus-visible::after{opacity:1}
+/* ── Мій профіль: фото з мініатюрою і однією кнопкою ── */
+.photo-actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.profile-photo-preview{width:56px;height:56px;border-radius:50%;object-fit:cover;border:1px solid #dfe6e2}
+.profile-photo-upload{position:relative;display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 16px;border:1.5px solid #19a957;border-radius:11px;background:#fff;color:#0f8c46;font-size:14px;font-weight:700;cursor:pointer}
+.profile-photo-upload input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.photo-actions small{width:100%;font-size:12.5px;color:#5f6b6d}
+html.customer-dark .profile-photo-upload{background:transparent;color:#73f3a8;border-color:#2fbf6c}
+/* ── Вибір типу перевезення: маркери списку ── */
+.transport-types ul{list-style:disc}
+.transport-types li::marker{color:#19a957}
+/* ── Вкладки списку на телефоні не переносяться ── */
+.customer-tabs button{white-space:nowrap}
+@media (max-width:720px){.customer-tabs{overflow-x:auto;justify-content:flex-start}.customer-tabs button{flex:none;padding:0 12px}}
+.profile-form-actions>a{border:0;background:none;font-size:14px;color:#5f6b6d}
+.profile-form-actions>a:hover{color:#20292a;text-decoration:underline}
+.profile-form-actions .customer-primary{height:44px;padding:0 22px;font-size:14px}
+html.customer-dark .profile-form-actions>a{background:none;color:#a8b4ae}
+
+/* ── Прострочені замовлення на мапі водія: сірі, як у застосунку ── */
+.map-order-card.outdated-order{background:#f3f4f6;border-color:#d1d5db;border-left-color:#85898f}
+.map-order-card.outdated-order h3,.map-order-card.outdated-order p,.map-order-card.outdated-order strong,.map-order-card.outdated-order small{color:#6b7280}
+.map-order-card.outdated-order .google-route-preview{filter:grayscale(1);opacity:.75}
+.map-order-card.outdated-order .route-kind{background:#e5e7eb;color:#4b5563}
+html.customer-dark .map-order-card.outdated-order{background:#1c2120;border-color:#343b38}
+html.customer-dark .map-order-card.outdated-order h3,html.customer-dark .map-order-card.outdated-order p,html.customer-dark .map-order-card.outdated-order strong,html.customer-dark .map-order-card.outdated-order small{color:#8b9590}
+.driver-map-legend i.outdated{background:#85898f}
+.map-order-card.outdated-order .customer-rating{background:#eceef0;border-color:#d1d5db;color:#6b7280}
+.map-order-card.outdated-order .customer-rating *{color:#6b7280}
+html.customer-dark .map-order-card.outdated-order .customer-rating{background:#262b29;border-color:#343b38}
+.google-map-legend .outdated,.driver-map-legend .outdated{background:#85898f}

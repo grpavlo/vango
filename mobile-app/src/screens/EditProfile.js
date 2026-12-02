@@ -1,14 +1,12 @@
 // src/screens/EditProfile.js
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   View,
   StyleSheet,
   TouchableOpacity,
   Alert,
-  ScrollView,
-  TouchableWithoutFeedback,
-  Keyboard,
   SafeAreaView,
+  BackHandler,
 } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
 import Screen from "../components/Screen";
@@ -63,6 +61,20 @@ export default function EditProfile({ navigation, route }) {
   const [carPhotoRearLeft, setCarPhotoRearLeft] = useState(null);
   const [carPhotoInterior, setCarPhotoInterior] = useState(null);
   const [selfiePhoto, setSelfiePhoto] = useState(null);
+  const [step, setStep] = useState(0);
+  const [stepError, setStepError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const scrollRef = useRef(null);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (step === 0) return false;
+      setStepError("");
+      setStep((s) => s - 1);
+      return true;
+    });
+    return () => sub.remove();
+  }, [step]);
 
   function fullUrl(path) {
     if (!path) return null;
@@ -177,101 +189,111 @@ export default function EditProfile({ navigation, route }) {
     fd.append(fieldName, { uri: u, name: clean, type });
   }
 
+  // ── Кроки анкети ──
+  // Кожен крок перевіряється окремо при «Далі»; збереження надсилає всю анкету
+  // одним запитом, як і раніше.
+  function validateStep(index) {
+    const filled = (v) => String(v || "").trim().length > 0;
+    const positiveInt = (v) => {
+      const n = Number.parseInt(String(v || "").trim(), 10);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    };
+    if (index === 0) {
+      if (!filled(fullName)) return "Вкажіть ПІБ";
+      if (!filled(phone)) return "Вкажіть номер телефону";
+      if (!isCompleteUaPhone(phone.trim())) return "Некоректний номер телефону";
+      if (!noInn && !filled(inn)) return "Вкажіть ІПН або поставте відмітку «Не маю ІПН»";
+      if (noInn && !innDocPhoto) return "Додайте підтвердження відсутності ІПН";
+      return null;
+    }
+    if (index === 1) {
+      if (!filled(passportNumber)) return "Вкажіть номер паспорта";
+      if (!passportPhotoMain) return "Додайте фото сторінки паспорта з фото";
+      if (!passportPhotoRegistration) return "Додайте фото сторінки прописки";
+      if (!filled(driverLicenseNumber)) return "Вкажіть номер посвідчення водія";
+      if (!driverLicensePhoto) return "Додайте фото посвідчення водія";
+      if (!filled(vehicleTechNumber)) return "Вкажіть номер техпаспорта";
+      if (!vehicleTechPhoto) return "Додайте фото техпаспорта";
+      return null;
+    }
+    if (index === 2) {
+      if (!filled(carPlate)) return "Вкажіть державний номер авто";
+      if (!filled(carMake)) return "Вкажіть марку авто";
+      if (!filled(carModel)) return "Вкажіть модель авто";
+      const year = positiveInt(carYear);
+      if (!year || year <= 1900) return "Вкажіть рік випуску авто";
+      if (!positiveInt(carLengthMm)) return "Вкажіть довжину кузова, мм";
+      if (!positiveInt(carWidthMm)) return "Вкажіть ширину кузова, мм";
+      if (!positiveInt(carHeightMm)) return "Вкажіть висоту кузова, мм";
+      return null;
+    }
+    if (index === 3) {
+      if (!carPhotoFrontRight) return "Додайте фото авто спереду справа";
+      if (!carPhotoRearLeft) return "Додайте фото авто ззаду справа";
+      if (!carPhotoInterior) return "Додайте фото кузова всередині";
+      if (!selfiePhoto) return "Додайте селфі";
+      return null;
+    }
+    return null;
+  }
+
+  function scrollToTop() {
+    scrollRef.current?.scrollTo?.({ x: 0, y: 0, animated: true });
+  }
+
+  function goToStep(index) {
+    setStepError("");
+    setStep(index);
+    scrollToTop();
+  }
+
+  function handleNext() {
+    const message = validateStep(step);
+    if (message) {
+      setStepError(message);
+      return;
+    }
+    goToStep(step + 1);
+  }
+
   async function saveProfile() {
+    if (saving) return;
+    for (let i = 0; i < PROFILE_STEPS.length; i += 1) {
+      const message = validateStep(i);
+      if (message) {
+        setStep(i);
+        setStepError(message);
+        scrollToTop();
+        return;
+      }
+    }
+    setSaving(true);
     try {
       const trimmedFullName = fullName.trim();
       const trimmedPhone = phone.trim();
-      const trimmedInn = inn.trim();
-      const trimmedPassportNumber = passportNumber.trim();
-      const trimmedDriverLicenseNumber = driverLicenseNumber.trim();
-      const trimmedVehicleTechNumber = vehicleTechNumber.trim();
-      const trimmedCarMake = carMake.trim();
-      const trimmedCarModel = carModel.trim();
-      const trimmedCarPlate = carPlate.trim();
-
-      const requireValue = (condition, message) => {
-        if (!condition) {
-          toast.show(message);
-          return false;
-        }
-        return true;
-      };
-
-      if (!requireValue(trimmedFullName, "Вкажіть ПІБ")) return;
-      if (!requireValue(trimmedPhone, "Вкажіть номер телефону")) return;
-      if (!requireValue(isCompleteUaPhone(trimmedPhone), "Некоректний номер телефону"))
-        return;
-
-      if (!noInn && !requireValue(trimmedInn, "Вкажіть ІПН або поставте відмітку"))
-        return;
-      if (noInn && !requireValue(Boolean(innDocPhoto), "Додайте підтвердження відсутності ІПН"))
-        return;
-
-      if (!requireValue(trimmedPassportNumber, "Вкажіть номер паспорта")) return;
-      if (!requireValue(Boolean(passportPhotoMain), "Додайте фото паспорта (1 сторінка)"))
-        return;
-      if (!requireValue(Boolean(passportPhotoRegistration), "Додайте фото паспорта (прописка)"))
-        return;
-
-      if (!requireValue(trimmedDriverLicenseNumber, "Вкажіть номер посвідчення водія"))
-        return;
-      if (!requireValue(Boolean(driverLicensePhoto), "Додайте фото посвідчення водія"))
-        return;
-
-      if (!requireValue(trimmedVehicleTechNumber, "Вкажіть номер техпаспорта")) return;
-      if (!requireValue(Boolean(vehicleTechPhoto), "Додайте фото техпаспорта"))
-        return;
-
-      if (!requireValue(trimmedCarPlate, "Вкажіть державний номер авто")) return;
-      if (!requireValue(trimmedCarMake, "Вкажіть марку авто")) return;
-      if (!requireValue(trimmedCarModel, "Вкажіть модель авто")) return;
-
-      const carYearValue = Number.parseInt(carYear.trim(), 10);
-      if (!requireValue(Number.isFinite(carYearValue) && carYearValue > 1900, "Вкажіть рік випуску авто"))
-        return;
-
-      const carLengthValue = Number.parseInt(carLengthMm.trim(), 10);
-      if (!requireValue(Number.isFinite(carLengthValue) && carLengthValue > 0, "Вкажіть довжину авто, мм"))
-        return;
-
-      const carWidthValue = Number.parseInt(carWidthMm.trim(), 10);
-      if (!requireValue(Number.isFinite(carWidthValue) && carWidthValue > 0, "Вкажіть ширину авто, мм"))
-        return;
-
-      const carHeightValue = Number.parseInt(carHeightMm.trim(), 10);
-      if (!requireValue(Number.isFinite(carHeightValue) && carHeightValue > 0, "Вкажіть висоту авто, мм"))
-        return;
-
-      if (!requireValue(Boolean(carPhotoFrontRight), "Додайте фото авто (передній правий кут)"))
-        return;
-      if (!requireValue(Boolean(carPhotoRearLeft), "Додайте фото авто (задній правий кут)"))
-        return;
-      if (!requireValue(Boolean(carPhotoInterior), "Додайте фото салону")) return;
-      if (!requireValue(Boolean(selfiePhoto), "Додайте селфі")) return;
 
       const fd = new FormData();
       fd.append("fullName", trimmedFullName);
       fd.append("noInn", noInn ? "true" : "false");
       if (!noInn) {
-        fd.append("inn", trimmedInn);
+        fd.append("inn", inn.trim());
       }
 
       fd.append("passportSeries", passportSeries.trim());
-      fd.append("passportNumber", trimmedPassportNumber);
+      fd.append("passportNumber", passportNumber.trim());
       fd.append("driverLicenseSeries", driverLicenseSeries.trim());
-      fd.append("driverLicenseNumber", trimmedDriverLicenseNumber);
+      fd.append("driverLicenseNumber", driverLicenseNumber.trim());
       fd.append("vehicleTechSeries", vehicleTechSeries.trim());
-      fd.append("vehicleTechNumber", trimmedVehicleTechNumber);
+      fd.append("vehicleTechNumber", vehicleTechNumber.trim());
 
-      fd.append("carMake", trimmedCarMake);
-      fd.append("carModel", trimmedCarModel);
-      fd.append("carYear", String(carYearValue));
-      fd.append("carPlate", trimmedCarPlate);
-      fd.append("carLengthMm", String(carLengthValue));
-      fd.append("carWidthMm", String(carWidthValue));
-      fd.append("carHeightMm", String(carHeightValue));
+      fd.append("carMake", carMake.trim());
+      fd.append("carModel", carModel.trim());
+      fd.append("carYear", String(Number.parseInt(carYear.trim(), 10)));
+      fd.append("carPlate", carPlate.trim());
+      fd.append("carLengthMm", String(Number.parseInt(carLengthMm.trim(), 10)));
+      fd.append("carWidthMm", String(Number.parseInt(carWidthMm.trim(), 10)));
+      fd.append("carHeightMm", String(Number.parseInt(carHeightMm.trim(), 10)));
 
-      // �����
       appendFile(fd, "innDocPhoto", innDocPhoto);
       appendFile(fd, "passportPhotoMain", passportPhotoMain);
       appendFile(fd, "passportPhotoRegistration", passportPhotoRegistration);
@@ -302,39 +324,50 @@ export default function EditProfile({ navigation, route }) {
     } catch (err) {
       console.log(err);
       Alert.alert("Помилка", err?.message || "Не вдалося зберегти анкету");
+    } finally {
+      setSaving(false);
     }
   }
-  const hasFooter = AppButton.length > 0;
-  return (
-    <Screen hasFooter={hasFooter}>
-      <SafeAreaView style={styles.safeAreaContainer}>
-        <KeyboardAwareScrollView
-          keyboardShouldPersistTaps="handled"
-          extraScrollHeight={80}
-          enableOnAndroid
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.appBar}>
-            <TouchableOpacity
-              onPress={() => navigation.goBack()}
-              style={styles.iconButton}
-            >
-              <Ionicons name="arrow-back" size={24} color="#111827" />
-            </TouchableOpacity>
-            <AppText style={styles.title}>Редагування профілю</AppText>
-          </View>
 
-          <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-            <ScrollView
-              contentContainerStyle={styles.container}
-              keyboardShouldPersistTaps="handled"
-            >
-              {/* ПІБ */}
-              <AppText style={styles.sectionTitle}>ПІБ</AppText>
+  const photoTile = (label, value, setValue, opts = {}) => (
+    <View style={styles.photoBlock}>
+      <PhotoPicker
+        variant="tile"
+        label={label}
+        required={opts.required !== false}
+        photos={value ? [value] : []}
+        onChange={(arr) => {
+          setValue(arr?.[0] || null);
+          if (stepError) setStepError("");
+        }}
+        maxCount={1}
+      />
+      {opts.hint ? <AppText style={styles.hint}>{opts.hint}</AppText> : null}
+    </View>
+  );
+
+  const section = (title, icon, children) => (
+    <View style={styles.card}>
+      <View style={styles.cardHeader}>
+        <View style={styles.cardIcon}>
+          <Ionicons name={icon} size={18} color={colors.primary} />
+        </View>
+        <AppText style={styles.cardTitle}>{title}</AppText>
+      </View>
+      {children}
+    </View>
+  );
+
+  function renderStep() {
+    if (step === 0) {
+      return (
+        <>
+          {section("Про вас", "person-outline", (
+            <>
               <AppInput
                 label="ПІБ"
                 required
-                placeholder="Вкажіть повне ім'я"
+                placeholder="Прізвище, ім'я, по батькові"
                 value={fullName}
                 onChangeText={setFullName}
                 autoCapitalize="words"
@@ -348,299 +381,289 @@ export default function EditProfile({ navigation, route }) {
                 onChangeText={(t) => setPhone(formatUaPhoneInput(t))}
                 keyboardType="phone-pad"
                 maxLength={13}
-                returnKeyType="next"
               />
-              {/* ІПН */}
-              <AppText style={styles.sectionTitle}>ІПН</AppText>
-              <View
-                style={{
-                  flexDirection: "row",
-                  justifyContent: "space-between",
-                }}
-              >
-                <AppInput
-                  style={{ marginRight: 8, flex: 1 }}
-                  label="ІПН"
-                  required={!noInn}
-                  placeholder="XXXXXXXXXX"
-                  value={inn}
-                  onChangeText={(text) => setInn(text.slice(0, 10))}
-                  editable={!noInn}
-                  keyboardType="number-pad"
-                  maxLength={10}
-                />
-                <CheckBox
-                  value={noInn}
-                  onChange={setNoInn}
-                  label="Не маю ІПН"
-                />
-              </View>
-              {noInn && (
-                <AppText style={styles.secondaryText}>
-                  Завантажте фото розділу з паспорта про відсутність ІПН
-                </AppText>
-              )}
-              {noInn && (
-                <PhotoPicker
-                  label="Фото з паспорта (розділ про відсутність ІПН)"
-                  photos={innDocPhoto ? [innDocPhoto] : []}
-                  onChange={(arr) => setInnDocPhoto(arr?.[0] || null)}
-                maxCount={1}
-              />
-              )}
-
-              {/* Паспорт */}
-              <AppText style={styles.sectionTitle}>Паспорт</AppText>
-              <View style={styles.row}>
-                <AppInput
-                  style={styles.col}
-                  label="Серія"
-                  placeholder="Серія"
-                  value={passportSeries}
-                  onChangeText={setPassportSeries}
-                />
-                <AppInput
-                  style={styles.col}
-                  label="Номер"
-                  required
-                  placeholder="Номер"
-                  value={passportNumber}
-                  onChangeText={setPassportNumber}
-                  keyboardType="number-pad"
-                />
-              </View>
-              <AppText style={styles.secondaryText}>
-                Сторінка паспорта з фото
-              </AppText>
-              <PhotoPicker
-                photos={passportPhotoMain ? [passportPhotoMain] : []}
-                onChange={(arr) => setPassportPhotoMain(arr?.[0] || "")}
-                maxCount={1}
-              />
-              <AppText style={styles.secondaryText}>Сторінка прописки</AppText>
-              <PhotoPicker
-                label="Сторінка прописки"
-                photos={
-                  passportPhotoRegistration ? [passportPhotoRegistration] : []
-                }
-                onChange={(arr) =>
-                  setPassportPhotoRegistration(arr?.[0] || null)
-                }
-                maxCount={1}
-              />
-
-              {/* Водійське */}
-              <AppText style={styles.sectionTitle}>
-                Водійське посвідчення
-              </AppText>
-              <View style={styles.row}>
-                <AppInput
-                  style={styles.col}
-                  label="Серія"
-                  placeholder="Серія"
-                  value={driverLicenseSeries}
-                  onChangeText={setDriverLicenseSeries}
-                />
-                <AppInput
-                  style={styles.col}
-                  label="Номер"
-                  required
-                  placeholder="Номер"
-                  value={driverLicenseNumber}
-                  onChangeText={setDriverLicenseNumber}
-                  keyboardType="number-pad"
-                />
-              </View>
-              <PhotoPicker
-                photos={driverLicensePhoto ? [driverLicensePhoto] : []}
-                onChange={(arr) => setDriverLicensePhoto(arr?.[0] || null)}
-                maxCount={1}
-              />
-
-              {/* Техпаспорт */}
-              <AppText style={styles.sectionTitle}>Техпаспорт авто</AppText>
-              <View style={styles.row}>
-                <AppInput
-                  style={styles.col}
-                  label="Серія"
-                  placeholder="Серія"
-                  value={vehicleTechSeries}
-                  onChangeText={setVehicleTechSeries}
-                />
-                <AppInput
-                  style={styles.col}
-                  label="Номер"
-                  required
-                  placeholder="Номер"
-                  value={vehicleTechNumber}
-                  onChangeText={setVehicleTechNumber}
-                />
-              </View>
-              <PhotoPicker
-                photos={vehicleTechPhoto ? [vehicleTechPhoto] : []}
-                onChange={(arr) => setVehicleTechPhoto(arr?.[0] || null)}
-                maxCount={1}
-              />
-
-              {/* Авто */}
-              <AppText style={styles.sectionTitle}>Автомобіль</AppText>
-              {/* <AppText style={styles.secondaryText}>Держномер</AppText> */}
+            </>
+          ))}
+          {section("ІПН", "card-outline", (
+            <>
               <AppInput
-                label="Держномер"
-                required
-                placeholder="Держномер"
-                autoCapitalize="characters"
-                value={carPlate}
-                onChangeText={setCarPlate}
-              />
-              <View style={styles.row}>
-                <AppInput
-                  style={styles.col}
-                  label="Марка"
-                  required
-                  placeholder="Марка"
-                  value={carMake}
-                  onChangeText={setCarMake}
-                />
-                <AppInput
-                  style={styles.col}
-                  label="Модель"
-                  required
-                  placeholder="Модель"
-                  value={carModel}
-                  onChangeText={setCarModel}
-                />
-              </View>
-              <AppInput
-                label="Рік випуску"
-                required
-                placeholder="Рік випуску"
-                value={carYear}
-                onChangeText={setCarYear}
+                label="ІПН"
+                required={!noInn}
+                placeholder="10 цифр"
+                value={inn}
+                onChangeText={(text) => setInn(text.replace(/\D/g, "").slice(0, 10))}
+                editable={!noInn}
                 keyboardType="number-pad"
+                maxLength={10}
               />
-
-              <AppText style={styles.sectionTitle}>Габарити (мм)</AppText>
+              <CheckBox value={noInn} onChange={setNoInn} label="Не маю ІПН" />
+              {noInn &&
+                photoTile(
+                  "Сторінка паспорта про відмову від ІПН",
+                  innDocPhoto,
+                  setInnDocPhoto
+                )}
+            </>
+          ))}
+        </>
+      );
+    }
+    if (step === 1) {
+      return (
+        <>
+          {section("Паспорт", "document-text-outline", (
+            <>
               <View style={styles.row}>
-                <AppInput
-                  style={styles.col}
-                  label="Довжина"
-                  required
-                  placeholder="Довжина"
-                  value={carLengthMm}
-                  onChangeText={setCarLengthMm}
-                  keyboardType="number-pad"
-                />
-                <AppInput
-                  style={styles.col}
-                  label="Ширина"
-                  required
-                  placeholder="Ширина"
-                  value={carWidthMm}
-                  onChangeText={setCarWidthMm}
-                  keyboardType="number-pad"
-                />
-                <AppInput
-                  style={styles.col}
-                  label="Висота"
-                  required
-                  placeholder="Висота"
-                  value={carHeightMm}
-                  onChangeText={setCarHeightMm}
-                  keyboardType="number-pad"
-                />
+                <AppInput style={styles.colSmall} label="Серія" placeholder="АА" value={passportSeries} onChangeText={setPassportSeries} autoCapitalize="characters" />
+                <AppInput style={styles.col} label="Номер" required placeholder="Номер" value={passportNumber} onChangeText={setPassportNumber} keyboardType="number-pad" />
               </View>
-
-              <AppText style={styles.sectionTitle}>Фото авто</AppText>
-              <AppText style={styles.secondaryText}>
-                Передній правий кут
+              <AppText style={styles.hint}>Для ID-картки серію не заповнюйте.</AppText>
+              {photoTile("Сторінка з фото", passportPhotoMain, setPassportPhotoMain)}
+              {photoTile("Сторінка з пропискою", passportPhotoRegistration, setPassportPhotoRegistration)}
+            </>
+          ))}
+          {section("Посвідчення водія", "id-card-outline", (
+            <>
+              <View style={styles.row}>
+                <AppInput style={styles.colSmall} label="Серія" placeholder="ААА" value={driverLicenseSeries} onChangeText={setDriverLicenseSeries} autoCapitalize="characters" />
+                <AppInput style={styles.col} label="Номер" required placeholder="Номер" value={driverLicenseNumber} onChangeText={setDriverLicenseNumber} keyboardType="number-pad" />
+              </View>
+              {photoTile("Фото посвідчення", driverLicensePhoto, setDriverLicensePhoto)}
+            </>
+          ))}
+          {section("Техпаспорт авто", "reader-outline", (
+            <>
+              <View style={styles.row}>
+                <AppInput style={styles.colSmall} label="Серія" placeholder="ААА" value={vehicleTechSeries} onChangeText={setVehicleTechSeries} autoCapitalize="characters" />
+                <AppInput style={styles.col} label="Номер" required placeholder="Номер" value={vehicleTechNumber} onChangeText={setVehicleTechNumber} />
+              </View>
+              {photoTile("Фото техпаспорта", vehicleTechPhoto, setVehicleTechPhoto)}
+            </>
+          ))}
+        </>
+      );
+    }
+    if (step === 2) {
+      return (
+        <>
+          {section("Автомобіль", "car-outline", (
+            <>
+              <AppInput label="Держномер" required placeholder="АА1234ВВ" autoCapitalize="characters" value={carPlate} onChangeText={setCarPlate} />
+              <View style={styles.row}>
+                <AppInput style={styles.col} label="Марка" required placeholder="Fiat" value={carMake} onChangeText={setCarMake} />
+                <AppInput style={styles.col} label="Модель" required placeholder="Ducato" value={carModel} onChangeText={setCarModel} />
+              </View>
+              <AppInput label="Рік випуску" required placeholder="2018" value={carYear} onChangeText={(t) => setCarYear(t.replace(/\D/g, "").slice(0, 4))} keyboardType="number-pad" maxLength={4} />
+            </>
+          ))}
+          {section("Розміри кузова", "cube-outline", (
+            <>
+              <AppText style={styles.hint}>
+                Внутрішні розміри вантажного відсіку в міліметрах. За ними замовники бачать, чи вміститься вантаж.
               </AppText>
-              <PhotoPicker
-                label="Передній правий кут"
-                photos={carPhotoFrontRight ? [carPhotoFrontRight] : []}
-                onChange={(arr) => setCarPhotoFrontRight(arr?.[0] || null)}
-                maxCount={1}
-              />
-              <AppText style={styles.secondaryText}>Задній правий кут</AppText>
-              <PhotoPicker
-                label="Задній правий кут"
-                photos={carPhotoRearLeft ? [carPhotoRearLeft] : []}
-                onChange={(arr) => setCarPhotoRearLeft(arr?.[0] || null)}
-                maxCount={1}
-              />
+              <View style={styles.row}>
+                <AppInput style={styles.col} label="Довжина, мм" required placeholder="3000" value={carLengthMm} onChangeText={(t) => setCarLengthMm(t.replace(/\D/g, ""))} keyboardType="number-pad" />
+                <AppInput style={styles.col} label="Ширина, мм" required placeholder="1700" value={carWidthMm} onChangeText={(t) => setCarWidthMm(t.replace(/\D/g, ""))} keyboardType="number-pad" />
+                <AppInput style={styles.col} label="Висота, мм" required placeholder="1800" value={carHeightMm} onChangeText={(t) => setCarHeightMm(t.replace(/\D/g, ""))} keyboardType="number-pad" />
+              </View>
+            </>
+          ))}
+        </>
+      );
+    }
+    return (
+      <>
+        {section("Фото авто", "camera-outline", (
+          <>
+            {photoTile("Спереду справа", carPhotoFrontRight, setCarPhotoFrontRight, { hint: "Щоб було видно номер і бік авто." })}
+            {photoTile("Ззаду зліва", carPhotoRearLeft, setCarPhotoRearLeft)}
+            {photoTile("Кузов всередині", carPhotoInterior, setCarPhotoInterior)}
+          </>
+        ))}
+        {section("Селфі", "happy-outline", (
+          photoTile("Ваше фото", selfiePhoto, setSelfiePhoto, { hint: "Обличчя добре видно, без окулярів і головного убору." })
+        ))}
+      </>
+    );
+  }
 
-              <AppText style={styles.secondaryText}>Кузов всередині</AppText>
-              <PhotoPicker
-                label="Кузов всередині"
-                photos={carPhotoInterior ? [carPhotoInterior] : []}
-                onChange={(arr) => setCarPhotoInterior(arr?.[0] || null)}
-                maxCount={1}
-              />
-              <AppText style={styles.sectionTitle}>Селфі</AppText>
-              <PhotoPicker
-                label="Селфі"
-                photos={selfiePhoto ? [selfiePhoto] : []}
-                onChange={(arr) => setSelfiePhoto(arr?.[0] || null)}
-                maxCount={1}
-              />
+  const isLastStep = step === PROFILE_STEPS.length - 1;
+  // Після невдалої спроби показуємо наступне незаповнене поле кроку;
+  // коли все виправлено, повідомлення зникає само.
+  const liveError = stepError ? validateStep(step) : null;
 
-              <View style={{ height: 12 }} />
-              <AppButton title="Зберегти анкету" onPress={saveProfile} />
-              <View style={{ height: 40 }} />
-            </ScrollView>
-          </TouchableWithoutFeedback>
+  return (
+    <Screen hasFooter>
+      <SafeAreaView style={styles.safeAreaContainer}>
+        <View style={styles.appBar}>
+          <TouchableOpacity
+            onPress={() => (step > 0 ? goToStep(step - 1) : navigation.goBack())}
+            style={styles.iconButton}
+            accessibilityRole="button"
+            accessibilityLabel={step > 0 ? "Попередній крок" : "Назад"}
+          >
+            <Ionicons name="arrow-back" size={24} color="#111827" />
+          </TouchableOpacity>
+          <AppText style={styles.title}>Анкета водія</AppText>
+          <AppText style={styles.stepCounter}>
+            {step + 1} з {PROFILE_STEPS.length}
+          </AppText>
+        </View>
+
+        <View style={styles.steps}>
+          {PROFILE_STEPS.map((s, i) => (
+            <TouchableOpacity
+              key={s.key}
+              style={styles.stepItem}
+              onPress={() => goToStep(i)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: i === step }}
+              accessibilityLabel={`Крок ${i + 1}: ${s.title}`}
+            >
+              <View style={[styles.stepBar, i <= step && styles.stepBarOn]} />
+              <AppText style={[styles.stepLabel, i === step && styles.stepLabelOn]} numberOfLines={1}>
+                {s.title}
+              </AppText>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        <KeyboardAwareScrollView
+          innerRef={(ref) => {
+            scrollRef.current = ref;
+          }}
+          keyboardShouldPersistTaps="handled"
+          extraScrollHeight={80}
+          enableOnAndroid
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.container}
+          style={styles.scroll}
+        >
+          {renderStep()}
         </KeyboardAwareScrollView>
+
+        <View style={styles.footer}>
+          {liveError ? (
+            <View style={styles.errorBox} accessibilityLiveRegion="polite">
+              <Ionicons name="alert-circle" size={18} color={colors.danger} />
+              <AppText style={styles.errorText}>{liveError}</AppText>
+            </View>
+          ) : null}
+          <View style={styles.footerRow}>
+            {step > 0 && (
+              <AppButton
+                title="Назад"
+                variant="text"
+                fullWidth={false}
+                onPress={() => goToStep(step - 1)}
+                style={styles.footerBack}
+              />
+            )}
+            <AppButton
+              title={
+                isLastStep
+                  ? saving
+                    ? "Збереження..."
+                    : "Зберегти анкету"
+                  : `Далі: ${PROFILE_STEPS[step + 1].title.toLowerCase()}`
+              }
+              onPress={isLastStep ? saveProfile : handleNext}
+              disabled={saving}
+              fullWidth={false}
+              style={styles.footerNext}
+            />
+          </View>
+        </View>
       </SafeAreaView>
     </Screen>
   );
 }
 
+const PROFILE_STEPS = [
+  { key: "personal", title: "Про вас" },
+  { key: "docs", title: "Документи" },
+  { key: "car", title: "Авто" },
+  { key: "photos", title: "Фото" },
+];
+
 const styles = StyleSheet.create({
-  container: { padding: 24 },
-  safeAreaContainer: { flex: 1, paddingTop: 24 },
-  title: {
-    fontSize: 18,
-    fontWeight: "600",
-    color: "#111827",
-    textAlign: "center",
-    marginRight: 90,
-  },
+  safeAreaContainer: { flex: 1, paddingTop: 24, backgroundColor: "#F1F6F2" },
+  scroll: { flex: 1 },
+  container: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 24 },
   appBar: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    marginLeft: 10,
-    marginRight: 10,
+    paddingHorizontal: 6,
+    paddingRight: 16,
   },
   iconButton: { padding: 10 },
-  back: {
-    position: "absolute",
-    top: 40,
-    left: 20,
-    backgroundColor: "#fff",
-    borderRadius: 20,
-    padding: 6,
-    zIndex: 100,
+  title: {
+    flex: 1,
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#111827",
+    marginLeft: 4,
   },
-  row: { flexDirection: "row", gap: 12 },
-  rowCenter: {
+  stepCounter: { fontSize: 14, fontWeight: "600", color: colors.textSecondary },
+  steps: {
+    flexDirection: "row",
+    gap: 6,
+    paddingHorizontal: 16,
+    paddingTop: 6,
+    paddingBottom: 12,
+  },
+  stepItem: { flex: 1 },
+  stepBar: { height: 4, borderRadius: 2, backgroundColor: colors.border, marginBottom: 6 },
+  stepBarOn: { backgroundColor: colors.green },
+  stepLabel: { fontSize: 12, color: colors.textSecondary, textAlign: "center" },
+  stepLabelOn: { color: colors.text, fontWeight: "700" },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 12,
+    shadowColor: "#000",
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  },
+  cardHeader: { flexDirection: "row", alignItems: "center", marginBottom: 10 },
+  cardIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    backgroundColor: colors.primary100,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 10,
+  },
+  cardTitle: { fontSize: 16, fontWeight: "800", color: colors.text },
+  row: { flexDirection: "row", gap: 10 },
+  col: { flex: 1 },
+  colSmall: { flex: 0.6 },
+  photoBlock: { marginTop: 12 },
+  hint: { fontSize: 13, color: colors.textSecondary, marginTop: 4, lineHeight: 18 },
+  footer: {
+    backgroundColor: colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 10,
+  },
+  footerRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  footerBack: { paddingHorizontal: 18 },
+  footerNext: { flex: 1 },
+  errorBox: {
     flexDirection: "row",
     alignItems: "center",
-    marginTop: 12,
-    marginBottom: 6,
-  },
-  col: { flex: 1 },
-  sectionTitle: {
-    marginTop: 24,
-    marginBottom: 8,
-    fontWeight: "700",
-    fontSize: 16,
-    color: colors.text,
-  },
-  secondaryText: {
-    color: colors.textSecondary,
-    fontSize: 14,
-    fontWeight: "700",
+    gap: 8,
+    backgroundColor: "#FDE8E6",
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     marginBottom: 8,
   },
+  errorText: { flex: 1, fontSize: 14, color: colors.danger, fontWeight: "600" },
 });

@@ -68,6 +68,8 @@ export default function DriverProfileScreen({ navigation, route }) {
           style={styles.backButton}
           onPress={handleGoBack}
           activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel="Назад"
         >
           <Ionicons name="chevron-back" size={24} color={colors.gray900} />
         </TouchableOpacity>

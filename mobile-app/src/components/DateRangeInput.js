@@ -4,6 +4,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 import AppInput from './AppInput';
 import AppText from './AppText';
+import { colors } from './Colors';
 
 function formatDate(d) {
   if (!d) return '';
@@ -81,6 +82,7 @@ export default function DateRangeInput({ valueFrom, valueTo, onChange, placehold
 
       {activePicker === 'from' && (
         <DateTimePicker
+          accentColor={colors.green}
           value={from}
           mode="date"
           display={Platform.OS === 'ios' ? 'spinner' : 'default'}
@@ -90,6 +92,7 @@ export default function DateRangeInput({ valueFrom, valueTo, onChange, placehold
       )}
       {activePicker === 'to' && (
         <DateTimePicker
+          accentColor={colors.green}
           value={to}
           mode="date"
           display={Platform.OS === 'ios' ? 'spinner' : 'default'}

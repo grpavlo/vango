@@ -93,6 +93,11 @@ export default defineConfig(async () => {
           target: apiProxyTarget,
           changeOrigin: true,
         },
+        // Демо-фото тестового акаунта віддає API (src/index.js, /demo-assets).
+        "/demo-assets": {
+          target: apiProxyTarget,
+          changeOrigin: true,
+        },
       },
       ...(shouldUsePolling
         ? {

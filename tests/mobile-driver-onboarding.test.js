@@ -117,8 +117,8 @@ test('modal shows the exact copy, accessible actions, and Android back acts as �
   const texts=nodes.filter(n=>n.type==='Text').map(text);
   for(const copy of ['VanGo','СТАРТУЄМО','Ми тільки починаємо!','Дякуємо, що приєдналися до VanGo!',
     'Зараз ми активно залучаємо замовників на платформу, тому на старті замовлення можуть з’являтися не одразу.',
-    'Не поспішайте видаляти застосунок!',
-    'Налаштуйте фільтр відповідно до ваших можливостей та напрямків роботи. Щойно з’являться відповідні замовлення, ви зможете отримати пропозицію.',
+    'Збережіть пошук і не пропустіть замовлення',
+    'Налаштуйте фільтр під свої напрямки й збережіть пошук. Щойно з’явиться відповідне замовлення, ми надішлемо сповіщення, і ви зможете відгукнутися.',
     'Разом розвиваємо VanGo!','Пізніше']) assert.ok(texts.includes(copy),copy);
   assert.equal(nodes.find(n=>n.props.accessibilityRole==='header').props.children,'Ми тільки починаємо!');
   assert.ok(nodes.some(n=>n.props.accessibilityViewIsModal===true));
@@ -146,9 +146,9 @@ test('MainTabs buttons mark the flag and open the map with or without the filter
   const hooks={...React,useState:initial=>{const i=index++;if(!(i in states))states[i]=initial;
     return [states[i],v=>{states[i]=v}]},useEffect:fn=>{fn()}};
   const module=load('src/screens/MainTabs.js',{
-    react:hooks,'react-native':{InteractionManager:{runAfterInteractions:fn=>{fn();return {cancel(){}}}}},
+    react:hooks,'react-native':{InteractionManager:{runAfterInteractions:fn=>{fn();return {cancel(){}}}},StyleSheet:{create:s=>s},View:'View'},
     '@react-navigation/bottom-tabs':{createBottomTabNavigator:()=>({Navigator:'Tabs',Screen:'Tab'})},
-    '@react-navigation/native':{useIsFocused:()=>true},'@expo/vector-icons':{Ionicons:'Icon'},
+    '@react-navigation/native':{useIsFocused:()=>true},'@expo/vector-icons':{Ionicons:'Icon'},'react-native-safe-area-context':{useSafeAreaInsets:()=>({top:0,bottom:24,left:0,right:0})},
     './AllOrdersScreen':'All','./CreateOrderScreen':'Create','./SettingsScreen':'Settings','./MyOrdersScreen':'MyOrders',
     '../components/Colors':load('src/components/Colors.js'),
     '../AuthContext':{useAuth:()=>({role:'DRIVER',token:'t',loading:false,needsProfileSetup:false,

@@ -1,10 +1,8 @@
 import React from "react";
 import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import { Marker } from "react-native-maps";
-
-import AppMap from "./AppMap";
-import { colors } from "./Colors";
+import { colors, statusTones } from "./Colors";
+import { completedOrdersText, formatMoneyUah, formatRating, getCompletedCount, getRealRating, formatDecimal, pluralUk } from "../format";
 
 function formatDate(date) {
   if (!date) return "";
@@ -139,28 +137,48 @@ function parseMeasureNumber(value) {
 function formatMeasureValue(value) {
   const num = parseMeasureNumber(value);
   if (!Number.isFinite(num)) return "";
-  return String(num)
-    .replace(/(\.\d*?[1-9])0+$/, "$1")
-    .replace(/\.0+$/, "");
+  // Decimal comma, like distances: «1,5 м³».
+  return formatDecimal(num, 2);
 }
 
-function formatOrderPriceLabel(order) {
+function formatOrderPrice(order) {
   const price = Number(order?.price);
-  if (order?.agreedPrice && (!Number.isFinite(price) || price <= 0)) {
-    return "Ціна: Договірна";
+  if (!Number.isFinite(price) || price <= 0) {
+    return { value: order?.agreedPrice ? "Договірна" : "—", note: null };
   }
-  if (!Number.isFinite(price)) {
-    return order?.agreedPrice ? "Ціна: Договірна" : "Ціна: —";
-  }
-  return `Ціна: ${Math.round(price)} грн${order?.agreedPrice ? " (Договірна)" : ""}`;
+  return {
+    value: formatMoneyUah(price),
+    note: order?.agreedPrice ? "можна торгуватись" : null,
+  };
+}
+
+function distanceKm(from, lat, lon) {
+  const lat1 = Number(from?.latitude);
+  const lon1 = Number(from?.longitude);
+  const lat2 = Number(lat);
+  const lon2 = Number(lon);
+  if (![lat1, lon1, lat2, lon2].every(Number.isFinite)) return null;
+  const toRad = (v) => (v * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function formatKm(km) {
+  if (!Number.isFinite(km)) return null;
+  if (km < 1) return "< 1 км";
+  return `${km < 10 ? km.toFixed(1).replace(".", ",") : Math.round(km)} км`;
 }
 
 function formatTimingOptionLabel(order) {
   switch (order?.timingOption) {
     case "ASAP":
-      return "\u041f\u043e\u0434\u0430\u0447\u0430: \u044f\u043a\u043d\u0430\u0439\u0448\u0432\u0438\u0434\u0448\u0435";
+      return "Якнайшвидше";
     case "WITHIN_1_HOUR":
-      return "\u041f\u043e\u0434\u0430\u0447\u0430: \u0434\u043e 1 \u0433\u043e\u0434";
+      return "Подача до 1 год";
     default:
       return null;
   }
@@ -171,220 +189,150 @@ export default function OrderCard({
   onPress,
   highlighted,
   showResponseCount = true,
+  driverLocation,
 }) {
-  const CITY_PIN_COLOR = "#fffb0b";
-  const OUTDATED_MARKER_COLOR = "#85898f";
   const pickupCity =
     order.pickupCity ||
-    ((order.pickupLocation || "").split(",")[1] || "").trim();
+    ((order.pickupLocation || "").split(",")[1] || "").trim() ||
+    order.pickupLocation;
   const dropoffCity =
     order.dropoffCity ||
-    ((order.dropoffLocation || "").split(",")[1] || "").trim();
-
-  let region;
-  const pLat = order.pickupLat;
-  const pLon = order.pickupLon;
-  const dLat = order.dropoffLat;
-  const dLon = order.dropoffLon;
-
-  if (pLat && pLon && dLat && dLon) {
-    const midLat = (pLat + dLat) / 2;
-    const midLon = (pLon + dLon) / 2;
-    const latDelta = Math.max(Math.abs(pLat - dLat), 0.01) * 2.5;
-    const lonDelta = Math.max(Math.abs(pLon - dLon), 0.01) * 2.5;
-    region = {
-      latitude: midLat,
-      longitude: midLon,
-      latitudeDelta: latDelta,
-      longitudeDelta: lonDelta,
-    };
-  } else {
-    region = {
-      latitude: pLat || dLat || 50.45,
-      longitude: pLon || dLon || 30.523,
-      latitudeDelta: 0.4,
-      longitudeDelta: 0.4,
-    };
-  }
+    ((order.dropoffLocation || "").split(",")[1] || "").trim() ||
+    order.dropoffLocation;
 
   const isDateOutdated = isOrderDateOutdated(order);
   const isIntraCityOrder = Boolean(order?.isIntraCity);
-  const mainPinColor = isDateOutdated
-    ? OUTDATED_MARKER_COLOR
-    : isIntraCityOrder
-    ? CITY_PIN_COLOR
-    : colors.orange;
-  const secondPinColor = isDateOutdated
-    ? OUTDATED_MARKER_COLOR
-    : isIntraCityOrder
-    ? CITY_PIN_COLOR
-    : colors.green;
-  const iconColor = isDateOutdated ? colors.gray500 : colors.green;
-  const helperColor = isDateOutdated ? colors.gray500 : colors.red;
   const cargoVolume = parseMeasureNumber(order?.cargoVolume);
   const cargoWeight = parseMeasureNumber(order?.cargoWeight);
-  const hasCargoVolume = Number.isFinite(cargoVolume) && cargoVolume > 0;
-  const hasCargoWeight = Number.isFinite(cargoWeight) && cargoWeight > 0;
   const orderDisplayNumber = order?.orderNumber || order?.id;
-  const shouldShowAgreedPriceOnly =
-    order?.agreedPrice &&
-    (!Number.isFinite(Number(order?.price)) || Number(order?.price) <= 0);
-  const priceText = formatOrderPriceLabel(order);
-  const parsedCustomerRating = Number(order?.customerRating ?? order?.customer?.rating);
-  const customerRating =
-    Number.isFinite(parsedCustomerRating) && parsedCustomerRating > 0
-      ? parsedCustomerRating
-      : 5;
-  const parsedCustomerCompletedOrders = Number(
+  const price = formatOrderPrice(order);
+
+  const customerRating = getRealRating(
+    order?.customerRating ?? order?.customer?.rating,
+    order?.customerRatingCount ?? order?.customer?.ratingCount
+  );
+  const customerCompletedOrders = getCompletedCount(
     order?.customerCompletedOrders ?? order?.customer?.completedOrders
   );
-  const customerCompletedOrders =
-    Number.isFinite(parsedCustomerCompletedOrders) && parsedCustomerCompletedOrders >= 0
-      ? Math.floor(parsedCustomerCompletedOrders)
-      : 0;
 
   const timingOptionLabel = formatTimingOptionLabel(order);
-  const freeDateLabel = timingOptionLabel
+  const dateLabel = timingOptionLabel
     ? timingOptionLabel
     : order.freeDate
     ? order.freeDateUntil
       ? `Вільна дата до ${formatDate(order.freeDateUntil)}`
       : "Вільна дата"
-    : `Завантаження: ${formatDate(order.loadFrom)}`;
+    : order.loadFrom
+    ? `Завантаження ${formatDate(order.loadFrom)}`
+    : null;
 
-  const priceLabel = isIntraCityOrder
-    ? "Водій пропонує ціну"
-    : `Р¦С–РЅР°: ${Math.round(order.price)} РіСЂРЅ${
-        order.agreedPrice ? " (Р”РѕРіРѕРІС–СЂРЅР°)" : ""
-      }`;
+  const routeKm = Number(order?.distance);
+  const toPickupKm = formatKm(distanceKm(driverLocation, order.pickupLat, order.pickupLon));
+
+  const meta = [
+    dateLabel,
+    Number.isFinite(routeKm) && routeKm > 0 ? `${formatKm(routeKm)} дорогою` : null,
+    Number.isFinite(cargoWeight) && cargoWeight > 0 ? `${formatMeasureValue(cargoWeight)} кг` : null,
+    Number.isFinite(cargoVolume) && cargoVolume > 0 ? `${formatMeasureValue(cargoVolume)} м³` : null,
+  ].filter(Boolean);
+
+  const extras = [
+    { key: "pay", icon: order.payment === "card" ? "card-outline" : "cash-outline", text: order.payment === "card" ? "Картка" : "Готівка" },
+    order.loadHelp && { key: "load", icon: "arrow-down-circle-outline", text: "Допомога із завантаженням" },
+    order.unloadHelp && { key: "unload", icon: "arrow-up-circle-outline", text: "Допомога з розвантаженням" },
+  ].filter(Boolean);
+
+  const typeChip = isDateOutdated
+    ? { text: "Дата минула", tone: statusTones.neutral }
+    : isIntraCityOrder
+    ? { text: "Місцеве", tone: statusTones.progress }
+    : { text: "Міжміське", tone: { bg: "#FDE9DA", fg: "#C2410C" } };
+
+  const muted = isDateOutdated && styles.mutedText;
 
   return (
-    <View
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.8}
+      accessibilityRole="button"
       style={[
         styles.card,
         isDateOutdated && styles.cardOutdated,
-        isIntraCityOrder && !isDateOutdated && styles.cardIntraCity,
         highlighted && styles.highlighted,
       ]}
     >
-      <View style={styles.mapContainer}>
-        <AppMap style={{ flex: 1 }} initialRegion={region}>
-          {order.pickupLat && order.pickupLon && (
-            <Marker
-              coordinate={{
-                latitude: Number(order.pickupLat),
-                longitude: Number(order.pickupLon),
-              }}
-              pinColor={mainPinColor}
-            />
-          )}
-          {order.dropoffLat && order.dropoffLon && (
-            <Marker
-              coordinate={{
-                latitude: Number(order.dropoffLat),
-                longitude: Number(order.dropoffLon),
-              }}
-              pinColor={secondPinColor}
-            />
-          )}
-        </AppMap>
+      <View style={styles.topRow}>
+        <View style={[styles.chip, { backgroundColor: typeChip.tone.bg }]}>
+          <View style={[styles.chipDot, { backgroundColor: typeChip.tone.fg }]} />
+          <Text style={[styles.chipText, { color: typeChip.tone.fg }]}>{typeChip.text}</Text>
+        </View>
+        {orderDisplayNumber ? (
+          <Text style={styles.orderNumber}>{"\u2116"} {orderDisplayNumber}</Text>
+        ) : null}
       </View>
 
-      <TouchableOpacity
-        onPress={onPress}
-        activeOpacity={0.8}
-        style={styles.infoContainer}
-      >
-        <View style={styles.customerRatingBadge}>
-          <Text style={styles.customerRatingLabel}>Замовник</Text>
-          <View style={styles.customerRatingValueRow}>
-            <Ionicons name="star" size={16} color="#F59E0B" />
-            <Text style={styles.customerRatingText}>{customerRating.toFixed(1)}</Text>
-          </View>
-          <View style={styles.customerRatingValueRow}>
-            <Ionicons name="checkmark-circle" size={16} color={colors.green} />
-            <Text style={styles.customerCompletedText}>{customerCompletedOrders}</Text>
-          </View>
-        </View>
-        {orderDisplayNumber && (
-          <Text style={[styles.orderNumber, isDateOutdated && styles.mutedText]}>
-            {"\u2116"} замовлення: {orderDisplayNumber}
-          </Text>
-        )}
-        <Text style={[styles.route, isDateOutdated && styles.mutedText]}>
-          {pickupCity} {"->"} {dropoffCity}
-
+      <View style={styles.routeRow}>
+        <Text style={[styles.route, muted]} numberOfLines={2}>
+          {pickupCity} → {dropoffCity}
         </Text>
-        <Text style={[styles.info, isDateOutdated && styles.mutedText]}>
-          {freeDateLabel}
-        </Text>
-        {!isIntraCityOrder && (
-          <Text style={[styles.info, styles.priceInfo, isDateOutdated && styles.mutedText]}>
-            {priceText}
-          </Text>
-        )}
-        {isIntraCityOrder && (
-          <Text style={[styles.info, isDateOutdated && styles.mutedText]}>
-            Водій пропонує ціну
-          </Text>
-        )}
-
-        {hasCargoVolume && (
-          <Text style={[styles.info, isDateOutdated && styles.mutedText]}>
-            Об'єм: {formatMeasureValue(cargoVolume)} м³
-          </Text>
-        )}
-        {hasCargoWeight && (
-          <Text style={[styles.info, isDateOutdated && styles.mutedText]}>
-            Вага: {formatMeasureValue(cargoWeight)} кг
-          </Text>
-        )}
-
-        <View style={styles.iconRow}>
-          <Ionicons
-            name={order.payment === "card" ? "card" : "cash"}
-            size={20}
-            color={iconColor}
-          />
-          {order.loadHelp && (
-            <Ionicons
-              name="arrow-down-circle-outline"
-              size={20}
-              color={helperColor}
-              style={{ marginLeft: 8 }}
-            />
-          )}
-          {order.unloadHelp && (
-            <Ionicons
-              name="arrow-up-circle-outline"
-              size={20}
-              color={helperColor}
-              style={{ marginLeft: 4 }}
-            />
-          )}
-          {order.freeDate && (
-            <Ionicons
-              name="calendar-clear-outline"
-              size={20}
-              color={iconColor}
-              style={{ marginLeft: 4 }}
-            />
+        <View style={styles.priceCol}>
+          {isIntraCityOrder ? (
+            <Text style={[styles.priceHint, muted]}>Ціну пропонуєте ви</Text>
+          ) : (
+            <>
+              <Text style={[styles.price, muted]}>{price.value}</Text>
+              {price.note && <Text style={styles.priceHint}>{price.note}</Text>}
+            </>
           )}
         </View>
+      </View>
 
+      {meta.length > 0 && (
+        <Text style={[styles.meta, muted]}>{meta.join(" · ")}</Text>
+      )}
+
+      {toPickupKm && (
+        <View style={styles.toPickupRow}>
+          <Ionicons name="navigate-outline" size={15} color={isDateOutdated ? colors.gray500 : colors.green} />
+          <Text style={[styles.toPickupText, muted]}>{toPickupKm} до завантаження</Text>
+        </View>
+      )}
+
+      <View style={styles.extrasRow}>
+        {extras.map((e) => (
+          <View key={e.key} style={styles.extra}>
+            <Ionicons name={e.icon} size={14} color={colors.textSecondary} />
+            <Text style={styles.extraText}>{e.text}</Text>
+          </View>
+        ))}
+      </View>
+
+      <View style={styles.footerRow}>
+        <View style={styles.customerRow}>
+          {customerRating ? (
+            <>
+              <Text style={styles.footerText}>Замовник</Text>
+              <Ionicons name="star" size={14} color="#F59E0B" style={{ marginLeft: 6 }} />
+              <Text style={styles.footerStrong}>{formatRating(customerRating)}</Text>
+              <Text style={styles.footerText}>
+                {" "}· {completedOrdersText(customerCompletedOrders, "CUSTOMER")}
+              </Text>
+            </>
+          ) : (
+            <Text style={styles.footerText}>Новий замовник</Text>
+          )}
+        </View>
         {showResponseCount && order.responseCount > 0 && (
-          <View style={styles.responseCountRow}>
-            <Ionicons name="people-outline" size={16} color="#6B7280" />
-            <Text style={styles.responseCountText}>
+          <View style={styles.customerRow}>
+            <Ionicons name="people-outline" size={14} color={colors.textSecondary} />
+            <Text style={[styles.footerText, { marginLeft: 4 }]}>
               {order.responseCount}{" "}
-              {order.responseCount === 1
-                ? "водій обговорює"
-                : "водіїв обговорюють"}
+              {pluralUk(order.responseCount, ["водій обговорює", "водії обговорюють", "водіїв обговорюють"])}
             </Text>
           </View>
         )}
-      </TouchableOpacity>
-    </View>
+      </View>
+    </TouchableOpacity>
   );
 }
 
@@ -393,80 +341,56 @@ const styles = StyleSheet.create({
     backgroundColor: "#fff",
     marginHorizontal: 12,
     marginVertical: 6,
-    padding: 8,
-    borderRadius: 8,
-    elevation: 2,
-  },
-  cardOutdated: {
-    backgroundColor: "#F3F4F6",
-  },
-  cardIntraCity: {
+    padding: 14,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#230bff",
+    borderColor: colors.border,
+    gap: 8,
   },
-  highlighted: {
-    borderWidth: 2,
-    borderColor: colors.orange,
-  },
-  mapContainer: { height: 120, borderRadius: 8, overflow: "hidden" },
-  infoContainer: { paddingVertical: 4, paddingRight: 104, position: "relative" },
-  customerRatingBadge: {
-    position: "absolute",
-    top: 8,
-    right: 0,
-    alignItems: "center",
-    minWidth: 92,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: "#FFFBEB",
-    borderWidth: 1,
-    borderColor: "#FDE68A",
-  },
-  customerRatingLabel: {
-    color: "#92400E",
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  customerRatingValueRow: {
+  cardOutdated: { backgroundColor: "#F3F4F6" },
+  highlighted: { borderWidth: 2, borderColor: colors.orange },
+  topRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  chip: {
     flexDirection: "row",
     alignItems: "center",
-    marginTop: 2,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: 999,
   },
-  customerRatingText: {
-    marginLeft: 4,
-    color: "#92400E",
-    fontWeight: "800",
-  },
-  customerCompletedText: {
-    marginLeft: 4,
-    color: colors.green,
-    fontWeight: "800",
-  },
-  orderNumber: {
-    marginTop: 8,
-    color: colors.gray900,
-    fontSize: 15,
-    fontWeight: "800",
-  },
-  route: { fontWeight: "bold", marginTop: 8 },
-  info: { marginTop: 2, color: "#333" },
-  priceInfo: { fontWeight: "800" },
+  chipDot: { width: 6, height: 6, borderRadius: 3, marginRight: 5 },
+  chipText: { fontSize: 12, fontWeight: "600" },
+  orderNumber: { fontSize: 13, color: colors.textSecondary },
+  routeRow: { flexDirection: "row", alignItems: "flex-start", gap: 12 },
+  route: { flex: 1, fontSize: 17, fontWeight: "800", color: colors.gray900 },
+  priceCol: { alignItems: "flex-end", maxWidth: 140 },
+  price: { fontSize: 17, fontWeight: "800", color: colors.gray900 },
+  priceHint: { fontSize: 12, color: colors.textSecondary, textAlign: "right" },
+  meta: { fontSize: 13, color: colors.textSecondary },
+  toPickupRow: { flexDirection: "row", alignItems: "center", gap: 4 },
+  toPickupText: { fontSize: 13, fontWeight: "600", color: colors.green },
   mutedText: { color: colors.gray600 },
-  iconRow: { flexDirection: "row", alignItems: "center", marginTop: 4 },
-  responseCountRow: {
+  extrasRow: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  extra: {
     flexDirection: "row",
     alignItems: "center",
-    marginTop: 6,
-    backgroundColor: "#F3F4F6",
-    borderRadius: 8,
-    paddingVertical: 4,
+    gap: 4,
     paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    backgroundColor: colors.gray100,
   },
-  responseCountText: {
-    marginLeft: 4,
-    fontSize: 12,
-    color: "#6B7280",
-    fontWeight: "600",
+  extraText: { fontSize: 12, color: colors.textSecondary },
+  footerRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 6,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
   },
+  customerRow: { flexDirection: "row", alignItems: "center" },
+  footerText: { fontSize: 12, color: colors.textSecondary },
+  footerStrong: { fontSize: 12, fontWeight: "700", color: colors.text, marginLeft: 3 },
 });

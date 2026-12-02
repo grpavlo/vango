@@ -34,7 +34,7 @@ test('screens show the error instead of staying silently empty', () => {
 });
 
 test('changed mobile files parse', () => {
-  for (const f of ['screens/SettingsScreen.js', 'screens/MyOrdersScreen.js', 'screens/AllOrdersScreen.js', 'components/LoadErrorNotice.js', 'loadError.js', 'screens/EditOrderScreen.js', 'useRouteDistance.js']) {
+  for (const f of ['screens/SettingsScreen.js', 'screens/MyOrdersScreen.js', 'screens/AllOrdersScreen.js', 'components/LoadErrorNotice.js', 'loadError.js', 'screens/EditOrderScreen.js', 'screens/OrderFormScreen.js', 'orderForm.js', 'useRouteDistance.js']) {
     const sf = ts.createSourceFile(f, read(`../../mobile-app/src/${f}`), ts.ScriptTarget.Latest, true, ts.ScriptKind.JSX);
     assert.deepEqual(sf.parseDiagnostics.map(d => d.messageText), [], f);
   }

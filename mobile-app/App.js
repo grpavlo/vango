@@ -5,6 +5,7 @@ import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Host } from 'react-native-portalize';
 import { ToastProvider } from './src/components/Toast';
+import { ConfirmDialogHost } from './src/components/ConfirmDialog';
 import StartupAnimation from './src/components/StartupAnimation';
 import { AuthProvider, useAuth } from './src/AuthContext';
 import TestAccountNotice from './src/components/TestAccountNotice';
@@ -22,7 +23,6 @@ import EditOrderScreen from './src/screens/EditOrderScreen';
 import EditProfile from './src/screens/EditProfile';
 import EditCustomerProfileScreen from './src/screens/EditCustomerProfileScreen';
 import DriverProfileScreen from './src/screens/DriverProfileScreen';
-import AnalyticsScreen from './src/screens/AnalyticsScreen';
 import NotificationsScreen from './src/screens/NotificationsScreen';
 import SupportHelpScreen from './src/screens/SupportHelpScreen';
 import SupportChatScreen from './src/screens/SupportChatScreen';
@@ -100,7 +100,6 @@ function RootNavigator({ introComplete, onIntroComplete }) {
           <Stack.Screen name="ProfileScreen" component={EditProfile} />
           <Stack.Screen name="CustomerProfileScreen" component={EditCustomerProfileScreen} />
           <Stack.Screen name="DriverProfile" component={DriverProfileScreen} />
-          <Stack.Screen name="Analytics" component={AnalyticsScreen} />
           <Stack.Screen name="RateUser" component={RateUserScreen} />
           <Stack.Screen name="RatingDetail" component={RatingDetailScreen} />
           <Stack.Screen
@@ -162,7 +161,7 @@ function RootNavigator({ introComplete, onIntroComplete }) {
             options={{
               headerShown: true,
               presentation: 'modal',
-              title: 'Питання розробникам',
+              title: 'Написати в підтримку',
               headerTitleAlign: 'center',
               headerStyle: { backgroundColor: '#f9fafb' },
               headerTitleStyle: {
@@ -446,6 +445,7 @@ export default function App() {
               />
               </TestAccountNotice>
             </NavigationContainer>
+            <ConfirmDialogHost />
           </AuthProvider>
         </ToastProvider>
       </Host>

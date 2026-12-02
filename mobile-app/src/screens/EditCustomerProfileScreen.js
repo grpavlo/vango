@@ -185,10 +185,14 @@ export default function EditCustomerProfileScreen({ navigation, route }) {
             <TouchableOpacity
               onPress={() => navigation.goBack()}
               style={styles.iconButton}
+              accessibilityRole="button"
+              accessibilityLabel="Назад"
             >
               <Ionicons name="arrow-back" size={24} color="#111827" />
             </TouchableOpacity>
             <AppText style={styles.title}>Мій профіль</AppText>
+            {/* Same width as the back button keeps the title centred. */}
+            <View style={styles.appBarSpacer} />
           </View>
 
           <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
@@ -212,8 +216,8 @@ export default function EditCustomerProfileScreen({ navigation, route }) {
                 autoCapitalize="words"
               />
               <AppInput
-                label="По-батькові"
-                placeholder="По-батькові"
+                label="По батькові"
+                placeholder="По батькові"
                 value={patronymic}
                 onChangeText={setPatronymic}
                 autoCapitalize="words"
@@ -228,7 +232,7 @@ export default function EditCustomerProfileScreen({ navigation, route }) {
                 keyboardType="phone-pad"
                 maxLength={13}
               />
-              <AppText style={styles.sectionTitle}>Селфі</AppText>
+              <AppText style={styles.sectionTitle}>Фото профілю <AppText style={styles.optionalText}>· необов'язково</AppText></AppText>
               <PhotoPicker
                 label="Ваше фото"
                 photos={selfiePhoto ? [selfiePhoto] : []}
@@ -255,8 +259,10 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: "#111827",
     textAlign: "center",
-    marginRight: 90,
+    flex: 1,
   },
+  appBarSpacer: { width: 44 },
+  optionalText: { fontWeight: "400", color: "#6B7280" },
   appBar: {
     flexDirection: "row",
     alignItems: "center",

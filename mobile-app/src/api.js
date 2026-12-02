@@ -1,5 +1,5 @@
-//export const HOST_URL = 'http://192.168.1.114:9999';
-export const HOST_URL = 'https://app.vango.com.ua:1000';
+export const HOST_URL = 'http://192.168.1.114:9999';
+//export const HOST_URL = 'https://app.vango.com.ua:1000';
 export const API_URL = `${HOST_URL}/api`;
 
 function maskPhone(phone) {

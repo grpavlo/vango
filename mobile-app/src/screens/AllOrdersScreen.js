@@ -9,6 +9,7 @@ import {
   Platform,
   TouchableOpacity,
   Dimensions,
+  TextInput,
 } from "react-native";
 import { Host } from "react-native-portalize";
 import { Marker, Circle, Polygon } from "react-native-maps";
@@ -19,7 +20,6 @@ import * as Location from "expo-location";
 import { useAuth } from "../AuthContext";
 import { apiFetch, HOST_URL } from "../api";
 import AppText from "../components/AppText";
-import AppInput from "../components/AppInput";
 import AddressSearchInput from "../components/AddressSearchInput";
 import AppButton from "../components/AppButton";
 import DateRangeInput from "../components/DateRangeInput";
@@ -37,6 +37,9 @@ import { loadErrorMessage } from "../loadError";
 // iOS cannot present the filter modal while the onboarding modal is still fading out.
 const OPEN_FILTERS_DELAY_MS = Platform.OS === "ios" ? 450 : 0;
 
+// Same grey as expired orders on the portal (driver-portal.tsx OUTDATED_COLOR).
+const OUTDATED_MARKER_GREY = "#85898f";
+
 export default function AllOrdersScreen({ navigation, route }) {
   const AUTO_REFRESH_INTERVAL_MS = 20000;
   const insets = useSafeAreaInsets();
@@ -53,6 +56,8 @@ export default function AllOrdersScreen({ navigation, route }) {
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [filtersVisible, setFiltersVisible] = useState(false);
+  // Summary of the filter that is actually applied to the list (not the draft in the modal).
+  const [appliedFilterLabel, setAppliedFilterLabel] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [radius, setRadius] = useState("30");
   const [location, setLocation] = useState(null);
@@ -79,7 +84,6 @@ export default function AllOrdersScreen({ navigation, route }) {
   const [savingSearch, setSavingSearch] = useState(false);
   const [deletingSearchId, setDeletingSearchId] = useState(null);
   const [savedSearchesModalVisible, setSavedSearchesModalVisible] = useState(false);
-  const OUTDATED_MARKER_COLOR = colors.gray500;
 
   const CORRIDOR_HALF_WIDTH_KM = 50; 
   const originPoint = pickupPoint
@@ -915,6 +919,32 @@ export default function AllOrdersScreen({ navigation, route }) {
     setRadius("30");
   }
 
+  const isSameDay = (d) => {
+    const v = d instanceof Date ? d : new Date(d);
+    const now = new Date();
+    return Number.isFinite(v.getTime()) && v.toDateString() === now.toDateString();
+  };
+  const hasActiveFilters =
+    Boolean(pickupCity || dropoffCity) ||
+    String(radius) !== "30" ||
+    !isSameDay(dateFrom) ||
+    !isSameDay(dateTo);
+
+  function buildFilterLabel() {
+    if (!hasActiveFilters) return "";
+    const from = (pickupPoint?.city || pickupCity || "").trim();
+    const to = (dropoffPoint?.city || dropoffCity || "").trim();
+    const parts = [];
+    if (from || to) parts.push(to ? `${from || "Будь-звідки"} → ${to}` : from);
+    if (from || to || String(radius) !== "30") parts.push(`${radius} км`);
+    if (!isSameDay(dateFrom) || !isSameDay(dateTo)) {
+      const a = formatDateFull(dateFrom instanceof Date ? dateFrom : new Date(dateFrom)).slice(0, 5);
+      const b = formatDateFull(dateTo instanceof Date ? dateTo : new Date(dateTo)).slice(0, 5);
+      parts.push(a === b ? a : `${a}–${b}`);
+    }
+    return parts.join(" · ");
+  }
+
   async function refresh() {
     setRefreshing(true);
     await fetchOrders();
@@ -926,6 +956,7 @@ export default function AllOrdersScreen({ navigation, route }) {
       <OrderCard
         order={item}
         highlighted={item.id === highlightedId}
+        driverLocation={location}
         onPress={() =>
           navigation.navigate("OrderDetail", { order: item, token })
         }
@@ -1062,6 +1093,7 @@ export default function AllOrdersScreen({ navigation, route }) {
           setPickupCity("");
           setDropoffCity("");
           setRadius("30");
+          setAppliedFilterLabel("");
           fetchOrders({
             lat: coords.latitude,
             lon: coords.longitude,
@@ -1088,34 +1120,46 @@ export default function AllOrdersScreen({ navigation, route }) {
               longitude: dropoffPointRad.longitude,
             }}
             radius={radiusKm * 1000}
-            fillColor="rgba(163, 22, 22, 0.15)"
-            strokeColor="rgba(22,163,74,0.4)"
+            fillColor="rgba(234,88,12,0.12)"
+            strokeColor="rgba(234,88,12,0.4)"
           />
         )}
         {/* {originPoint && !(originPoint && dropoffPoint) && (
          
         )} */}
-        {orders.map(
-          (o) =>
-            o.pickupLat &&
-            o.pickupLon && (
+        {orders.map((o) => {
+          if (!o.pickupLat || !o.pickupLon) return null;
+          const coordinate = {
+            latitude: Number(o.pickupLat),
+            longitude: Number(o.pickupLon),
+          };
+          // Android pinColor keeps only the hue, so a grey pin would render blue
+          // (like "Місцеве"). Expired orders get their own grey marker instead.
+          if (isDateOutdated(o)) {
+            return (
               <Marker
                 key={o.id}
-                coordinate={{
-                  latitude: Number(o.pickupLat),
-                  longitude: Number(o.pickupLon),
-                }}
-                pinColor={
-                  isDateOutdated(o)
-                    ? "#85898f" //OUTDATED_MARKER_COLOR
-                    : o?.isIntraCity
-                    ? "#fffb0b"
-                    : colors.red
-                }
+                coordinate={coordinate}
+                anchor={{ x: 0.5, y: 0.5 }}
+                tracksViewChanges={false}
                 onPress={() => onMarkerPress(o.id)}
-              />
-            )
-        )}
+                accessibilityLabel="Замовлення з минулою датою"
+              >
+                <View style={styles.outdatedMarker}>
+                  <Ionicons name="time-outline" size={14} color="#fff" />
+                </View>
+              </Marker>
+            );
+          }
+          return (
+            <Marker
+              key={o.id}
+              coordinate={coordinate}
+              pinColor={o?.isIntraCity ? "#1D5FC4" /* як чип «Місцеве» */ : colors.orange /* як чип «Міжміське» */}
+              onPress={() => onMarkerPress(o.id)}
+            />
+          );
+        })}
 
         {shouldShowCorridorPolygon && (
           <Polygon
@@ -1152,11 +1196,21 @@ export default function AllOrdersScreen({ navigation, route }) {
       </AppMap>
       <BottomSheet ref={sheetRef}>
         <View style={{ paddingHorizontal: 12, flex: 1 }}>
-          <AppButton
-            title="Фільтр"
+          {/* Secondary-weight button: shows the applied conditions so the driver
+              can tell the list is filtered. */}
+          <TouchableOpacity
             onPress={() => setFiltersVisible(true)}
-            style={styles.toggle}
-          />
+            style={[styles.filterToggle, appliedFilterLabel && styles.filterToggleActive]}
+            activeOpacity={0.8}
+            accessibilityRole="button"
+            accessibilityLabel={appliedFilterLabel ? `Фільтр: ${appliedFilterLabel}. Змінити` : "Налаштувати фільтр"}
+          >
+            <Ionicons name="options-outline" size={20} color={colors.green} />
+            <AppText style={styles.filterToggleText} numberOfLines={1}>
+              {appliedFilterLabel || "Фільтр"}
+            </AppText>
+            {appliedFilterLabel ? <Ionicons name="pencil" size={16} color={colors.green} /> : null}
+          </TouchableOpacity>
           <LoadErrorNotice message={loadError} onRetry={refresh} retrying={refreshing || loading} />
           <Modal
             visible={filtersVisible}
@@ -1178,14 +1232,48 @@ export default function AllOrdersScreen({ navigation, route }) {
                     setFiltersVisible(false);
                   }}
                 />
-                <View style={styles.modalPanel}>
-                  <SafeAreaView style={styles.modalContent}>
-                    <View style={styles.modalBody}>
+                <View style={[styles.modalPanel, styles.filterPanel]}>
+                  <SafeAreaView style={styles.filterShrink}>
+                    <View style={styles.filterShrink}>
+                    <View style={styles.filterHeader}>
+                      <AppText style={styles.filterTitle} accessibilityRole="header">
+                        Фільтр
+                      </AppText>
+                      <View style={styles.filterHeaderRight}>
+                        <TouchableOpacity
+                          onPress={clearFilters}
+                          disabled={!hasActiveFilters}
+                          style={[styles.filterClearBtn, !hasActiveFilters && styles.filterClearBtnIdle]}
+                          accessibilityRole="button"
+                          accessibilityLabel="Очистити фільтр"
+                          accessibilityState={{ disabled: !hasActiveFilters }}
+                        >
+                          <Ionicons name="refresh" size={16} color={hasActiveFilters ? colors.green : "#FFFFFF"} />
+                          <AppText style={[styles.filterClearText, !hasActiveFilters && styles.filterClearTextIdle]}>
+                            Очистити
+                          </AppText>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => {
+                            setSavedSearchesModalVisible(false);
+                            setFiltersVisible(false);
+                          }}
+                          style={styles.filterCloseBtn}
+                          accessibilityRole="button"
+                          accessibilityLabel="Закрити фільтр"
+                        >
+                          <Ionicons name="close" size={24} color="#FFFFFF" />
+                        </TouchableOpacity>
+                      </View>
+                    </View>
                     <ScrollView
+                      style={styles.filtersScroll}
+                      bounces={false}
                       contentContainerStyle={styles.filters}
                       showsVerticalScrollIndicator={false}
+                      keyboardShouldPersistTaps="handled"
                     >
-                <AppText style={styles.dateLabel}>Дата завантаження</AppText>
+                <FilterSectionLabel icon="calendar" tone="blue" title="Дата завантаження" />
                 <DateRangeInput
                   valueFrom={dateFrom}
                   valueTo={dateTo}
@@ -1196,6 +1284,10 @@ export default function AllOrdersScreen({ navigation, route }) {
                   placeholder="З ... по ..."
                   style={styles.input}
                 />
+                <FilterSectionLabel icon="navigate" tone="green" title="Маршрут" style={styles.sectionGap} />
+                <View style={styles.routeRow}>
+                <View style={[styles.routeDot, { borderColor: colors.green }]} />
+                <View style={styles.routeInput}>
                 <AddressSearchInput
                   placeholder="Місце завантаження"
                   value={pickupCity}
@@ -1213,6 +1305,11 @@ export default function AllOrdersScreen({ navigation, route }) {
                   provider="google"
                   googleApiKey={GOOGLE_PLACES_API_KEY}
                 />
+                </View>
+                </View>
+                <View style={styles.routeRow}>
+                <View style={[styles.routeDot, { borderColor: ROUTE_TO_COLOR }]} />
+                <View style={styles.routeInput}>
                 <AddressSearchInput
                   placeholder="Місце розвантаження"
                   value={dropoffCity}
@@ -1232,99 +1329,118 @@ export default function AllOrdersScreen({ navigation, route }) {
                   googleApiKey={GOOGLE_PLACES_API_KEY}
                 />
 
+                </View>
+                </View>
+                <FilterSectionLabel
+                  icon="locate"
+                  tone="orange"
+                  title="Радіус пошуку"
+                  hint="навколо обраних місць"
+                  style={styles.sectionGap}
+                />
                 <View style={styles.radiusRow}>
-                  <AppButton
-                    title="-"
+                  <TouchableOpacity
+                    style={styles.stepBtn}
                     onPress={() =>
                       setRadius((r) =>
                         Math.max(0, (parseFloat(r) || 0) - 10).toString()
                       )
                     }
-                    style={styles.radiusButton}
-                  />
-                  <AppInput
-                    placeholder="Радіус км"
-                    value={radius.toString()}
-                    onChangeText={setRadius}
-                    keyboardType="numeric"
-                    style={[styles.input, styles.radiusInput]}
-                  />
-                  <AppButton
-                    title="+"
+                    accessibilityRole="button"
+                    accessibilityLabel="Зменшити радіус на 10 км"
+                  >
+                    <Ionicons name="remove" size={24} color={colors.primary} />
+                  </TouchableOpacity>
+                  <View style={styles.radiusValueWrap}>
+                    <TextInput
+                      value={radius.toString()}
+                      onChangeText={(t) => setRadius(t.replace(/[^0-9]/g, ""))}
+                      keyboardType="number-pad"
+                      maxLength={4}
+                      style={styles.radiusValue}
+                      accessibilityLabel="Радіус пошуку, км"
+                    />
+                    <AppText style={styles.radiusUnit}>км</AppText>
+                  </View>
+                  <TouchableOpacity
+                    style={styles.stepBtn}
                     onPress={() =>
                       setRadius((r) => ((parseFloat(r) || 0) + 10).toString())
                     }
-                    style={styles.radiusButton}
-                  />
+                    accessibilityRole="button"
+                    accessibilityLabel="Збільшити радіус на 10 км"
+                  >
+                    <Ionicons name="add" size={24} color={colors.primary} />
+                  </TouchableOpacity>
+                </View>
+                <View style={styles.radiusChips}>
+                  {RADIUS_PRESETS.map((km) => {
+                    const active = Number(radius) === km;
+                    return (
+                      <TouchableOpacity
+                        key={km}
+                        onPress={() => setRadius(String(km))}
+                        style={[styles.radiusChip, active && styles.radiusChipActive]}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                      >
+                        <AppText style={[styles.radiusChipText, active && styles.radiusChipTextActive]}>
+                          {km} км
+                        </AppText>
+                      </TouchableOpacity>
+                    );
+                  })}
                 </View>
 
-                <View style={styles.actionsRow}>
-
-                  <AppButton
-                    title="Очистити"
-                    color="#777"
-                    onPress={clearFilters}
-                    style={styles.actionBtn}
-                  />
-                   <AppButton
-                    title="Пошук"
-                    onPress={() => {
-                      fetchOrders();
-                      connectWs();
-                      setSavedSearchesModalVisible(false);
-                      setFiltersVisible(false);
-                    }}
-                    style={styles.actionBtn}
-                  />
-                </View>
-                <AppButton
-                  title={savingSearch ? "Збереження..." : "Додати пошук в обране"}
-                  onPress={saveCurrentSearch}
-                  disabled={savingSearch}
-                  color={colors.orange}
-                  style={styles.savedSearchAction}
-                />
-                
-                <AppButton
-                  title="Закрити"
-                  color="#333"
-                  onPress={() => {
-                    setSavedSearchesModalVisible(false);
-                    setFiltersVisible(false);
-                  }}
-                  style={styles.closeBtn}
-                />
-                <View style={styles.savedSearchSection}>
+                <View style={[styles.savedSearchSection, styles.sectionGap]}>
                   <TouchableOpacity
                     style={styles.savedSearchHeader}
                     activeOpacity={0.8}
                     onPress={() => setSavedSearchesModalVisible(true)}
+                    accessibilityRole="button"
                   >
+                    <View style={styles.savedSearchIcon}>
+                      <Ionicons name="heart" size={18} color={colors.primary} />
+                    </View>
                     <View style={styles.savedSearchHeaderTextWrap}>
-                      <AppText style={styles.savedSearchTitle}>
-                        Збережені критерії пошуку ♥
-                      </AppText>
+                      <AppText style={styles.savedSearchTitle}>Збережені пошуки</AppText>
                       <AppText style={styles.savedSearchSummary}>
                         {savedSearches.length > 0
-                          ? `${savedSearches.length} ${savedSearches.length === 1 ? "критерій" : "критерії"}`
-                          : "Сповіщення за обраними критеріями"}
+                          ? `${savedSearches.length} · сповіщення про нові замовлення`
+                          : "Сповіщення про нові замовлення за критеріями"}
                       </AppText>
                     </View>
-                    <View style={styles.savedSearchHeaderRight}>
-                      <AppText style={styles.savedSearchCount}>
-                        {savedSearches.length}
-                      </AppText>
-                     {savedSearches.length > 0 && (
-                        <Ionicons
-                          name={"arrow-forward-outline"}
-                          size={18}
-                          color={colors.textSecondary}
-                        />
-                      )}
+                    <Ionicons name="chevron-forward" size={20} color={colors.gray500} />
+                  </TouchableOpacity>
+                  <View style={styles.savedSearchDivider} />
+                  <TouchableOpacity
+                    style={styles.saveSearchLink}
+                    onPress={saveCurrentSearch}
+                    disabled={savingSearch}
+                    accessibilityRole="button"
+                  >
+                    <View style={[styles.savedSearchIcon, styles.saveSearchIcon]}>
+                      <Ionicons name="add" size={20} color={colors.primary} />
                     </View>
+                    <AppText style={styles.saveSearchLinkText}>
+                      {savingSearch ? "Збереження..." : "Зберегти цей пошук"}
+                    </AppText>
                   </TouchableOpacity>
                 </View>
                     </ScrollView>
+                    <View style={[styles.filterFooter, { paddingBottom: Platform.OS === "ios" ? Math.max(insets.bottom, 12) : 12 }]}>
+                      <AppButton
+                        title="Показати замовлення"
+                        onPress={() => {
+                          fetchOrders();
+                          setAppliedFilterLabel(buildFilterLabel());
+                          connectWs();
+                          setSavedSearchesModalVisible(false);
+                          setFiltersVisible(false);
+                        }}
+                        style={{ marginVertical: 0 }}
+                      />
+                    </View>
                     </View>
                   </SafeAreaView>
                 </View>
@@ -1423,7 +1539,46 @@ export default function AllOrdersScreen({ navigation, route }) {
                     <OrderCardSkeleton key={i} />
                   ))}
                 </View>
-              ) : null
+              ) : loadError ? null : (
+                <View style={styles.emptyState}>
+                  <View style={styles.emptyIcon}>
+                    <Ionicons name="search-outline" size={28} color={colors.green} />
+                  </View>
+                  <AppText style={styles.emptyTitle}>
+                    {appliedFilterLabel ? "Поки немає замовлень за вашим фільтром" : "Поки немає замовлень поруч"}
+                  </AppText>
+                  <AppText style={styles.emptyText}>
+                    {pickupCity || pickupPoint
+                      ? "Збережіть пошук — ми надішлемо сповіщення, щойно з'явиться відповідне замовлення."
+                      : "Вкажіть місто й напрямок у фільтрі. Пошук можна зберегти, щоб отримувати сповіщення про нові замовлення."}
+                  </AppText>
+                  {pickupCity || pickupPoint ? (
+                    <>
+                      <AppButton
+                        title={savingSearch ? "Збереження..." : "Зберегти пошук"}
+                        onPress={saveCurrentSearch}
+                        disabled={savingSearch}
+                        size="small"
+                        style={styles.emptyButton}
+                      />
+                      <AppButton
+                        title="Змінити фільтр"
+                        variant="text"
+                        size="small"
+                        onPress={() => setFiltersVisible(true)}
+                        style={styles.emptyButton}
+                      />
+                    </>
+                  ) : (
+                    <AppButton
+                      title="Налаштувати фільтр"
+                      size="small"
+                      onPress={() => setFiltersVisible(true)}
+                      style={styles.emptyButton}
+                    />
+                  )}
+                </View>
+              )
             }
             contentContainerStyle={styles.listContent}
           />
@@ -1525,37 +1680,221 @@ function parseOrderDate(value) {
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+const ROUTE_TO_COLOR = "#E2671A";
+const RADIUS_PRESETS = [10, 30, 50, 100];
+const SECTION_TONES = {
+  blue: { bg: "#E1ECFB", fg: "#1D5FC4" },
+  green: { bg: "#DCFCE7", fg: "#15803D" },
+  orange: { bg: "#FDE9DA", fg: "#C2410C" },
+};
+
+function FilterSectionLabel({ icon, tone, title, hint, style }) {
+  const t = SECTION_TONES[tone] || SECTION_TONES.green;
+  return (
+    <View style={[styles.sectionLabelRow, style]}>
+      <View style={[styles.sectionIcon, { backgroundColor: t.bg }]}>
+        <Ionicons name={icon} size={16} color={t.fg} />
+      </View>
+      <AppText style={styles.sectionLabel} accessibilityRole="header">{title}</AppText>
+      {!!hint && <AppText style={styles.radiusHint}>{hint}</AppText>}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  filterPanel: { height: undefined, maxHeight: "94%" },
+  filterShrink: { flexShrink: 1 },
+  filtersScroll: { flexGrow: 0, flexShrink: 1, backgroundColor: "#F1F6F2" },
   filters: {
-    padding: 12,
-    paddingBottom: 12,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 16,
   },
-  dateLabel: {
-    marginTop: 2,
-    marginBottom: 2,
+  filterHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingLeft: 16,
+    paddingRight: 6,
+    paddingTop: 8,
+    paddingBottom: 8,
+    backgroundColor: colors.green,
+  },
+  filterTitle: { fontSize: 20, fontWeight: "800", color: "#FFFFFF" },
+  filterHeaderRight: { flexDirection: "row", alignItems: "center" },
+  filterClearBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    height: 34,
+    paddingHorizontal: 14,
+    borderRadius: 17,
+    backgroundColor: "#FFFFFF",
+    marginRight: 4,
+  },
+  filterClearBtnIdle: {
+    backgroundColor: "transparent",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.5)",
+    opacity: 0.75,
+  },
+  filterClearText: { fontSize: 14, fontWeight: "700", color: colors.green },
+  filterClearTextIdle: { color: "#FFFFFF" },
+  filterCloseBtn: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sectionLabelRow: { flexDirection: "row", alignItems: "center", marginBottom: 6 },
+  sectionIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 8,
+  },
+  sectionLabel: {
+    fontSize: 15,
+    fontWeight: "700",
     color: colors.text,
+  },
+  routeRow: { flexDirection: "row", alignItems: "center" },
+  routeDot: {
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    borderWidth: 3,
+    backgroundColor: "#FFFFFF",
+    marginRight: 8,
+  },
+  routeInput: { flex: 1 },
+  radiusChips: { flexDirection: "row", gap: 8, marginTop: 8 },
+  radiusChip: {
+    flex: 1,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  radiusChipActive: { backgroundColor: colors.green, borderColor: colors.green },
+  radiusChipText: { fontSize: 14, fontWeight: "600", color: colors.text },
+  radiusChipTextActive: { color: "#FFFFFF" },
+  sectionGap: { marginTop: 12 },
+  radiusHint: { fontSize: 13, color: colors.textSecondary, marginLeft: 6 },
+  stepBtn: {
+    width: 52,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    backgroundColor: colors.primary100,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  radiusValueWrap: {
+    flex: 1,
+    height: 44,
+    marginHorizontal: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  radiusValue: {
+    minWidth: 36,
     fontSize: 18,
+    fontWeight: "700",
+    color: colors.text,
+    textAlign: "right",
+    paddingVertical: 0,
+  },
+  radiusUnit: { fontSize: 16, color: colors.textSecondary, marginLeft: 4 },
+  savedSearchDivider: { height: 1, backgroundColor: "#BFE5CB", marginVertical: 8 },
+  saveSearchLink: { flexDirection: "row", alignItems: "center", minHeight: 40 },
+  saveSearchLinkText: { fontSize: 15, fontWeight: "600", color: colors.primary },
+  filterFooter: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    backgroundColor: colors.surface,
   },
   input: {
     marginVertical: 2,
     width: "100%",
   },
-  toggle: { marginVertical: 8, width: "100%" },
+  outdatedMarker: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: OUTDATED_MARKER_GREY,
+    borderWidth: 2,
+    borderColor: "#fff",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  filterToggle: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 48,
+    marginVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: colors.green,
+    backgroundColor: "#fff",
+  },
+  filterToggleActive: { backgroundColor: colors.primary100 },
+  filterToggleText: { flex: 1, fontSize: 15, fontWeight: "600", color: colors.green },
+  emptyState: { alignItems: "center", paddingHorizontal: 16, paddingVertical: 24 },
+  emptyIcon: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: colors.primary100,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 12,
+  },
+  emptyTitle: { fontSize: 17, fontWeight: "700", color: colors.text, textAlign: "center" },
+  emptyText: { fontSize: 14, lineHeight: 20, color: colors.textSecondary, textAlign: "center", marginTop: 6, marginBottom: 12 },
+  emptyButton: { alignSelf: "stretch" },
   radiusRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    flexBasis: "100%",
   },
-  radiusButton: { flex: 1, marginHorizontal: 4 },
-  radiusInput: { flex: 2, textAlign: "center" },
-  savedSearchAction: { marginTop: 4 },
   savedSearchSection: {
-    marginTop: 8,
-    padding: 10,
-    borderRadius: 16,
-    backgroundColor: colors.gray100,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#BFE5CB",
+    backgroundColor: "#EAF7EE",
+    shadowColor: "#000",
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
   },
+  savedSearchIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 12,
+  },
+  saveSearchIcon: { backgroundColor: "#FFFFFF", borderWidth: 1.5, borderColor: colors.primary, borderStyle: "dashed" },
   savedSearchHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -1565,30 +1904,15 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingRight: 12,
   },
-  savedSearchHeaderRight: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
   savedSearchTitle: {
-    fontWeight: "600",
+    fontSize: 15,
+    fontWeight: "700",
     color: colors.text,
   },
   savedSearchSummary: {
     marginTop: 2,
-    fontSize: 12,
+    fontSize: 13,
     color: colors.textSecondary,
-  },
-  savedSearchCount: {
-    minWidth: 24,
-    marginRight: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 999,
-    overflow: "hidden",
-    textAlign: "center",
-    color: colors.primary,
-    backgroundColor: colors.primary100,
-    fontWeight: "600",
   },
   savedSearchArrow: {
     fontSize: 16,
@@ -1668,14 +1992,6 @@ const styles = StyleSheet.create({
     color: colors.red,
     fontWeight: "600",
   },
-  actionsRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    flexBasis: "100%",
-    marginTop: 2,
-  },
-  actionBtn: { flex: 1, marginHorizontal: 4 },
-  closeBtn: { marginTop: 2 },
   modalRoot: {
     flex: 1,
     width: Dimensions.get("window").width,

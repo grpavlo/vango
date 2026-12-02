@@ -7,7 +7,7 @@ const { UserRole } = require('../models/user');
 const Group = require('../models/group');
 const { JWT_SECRET } = require('../config');
 const DriverProfile = require('../models/driverProfile');
-const { getCompletedOrderCount, getRoleRating } = require('../utils/ratingStats');
+const { getCompletedOrderCount, getRoleRating, getRoleRatingCount } = require('../utils/ratingStats');
 const { sendSms } = require('../services/turbosms');
 const {
   generateCode,
@@ -307,6 +307,8 @@ async function profile(req, res) {
     customerCompletedOrders,
     linkedPortalAdmin,
     driverOnboardingSeen,
+    driverRatingCount,
+    customerRatingCount,
   ] = await Promise.all([
     getRoleRating(u.id, UserRole.DRIVER),
     getRoleRating(u.id, UserRole.CUSTOMER),
@@ -314,6 +316,8 @@ async function profile(req, res) {
     getCompletedOrderCount(u.id, UserRole.CUSTOMER),
     findLinkedPortalAdmin(u),
     isDriverOnboardingSeen(u.id),
+    getRoleRatingCount(u.id, UserRole.DRIVER),
+    getRoleRatingCount(u.id, UserRole.CUSTOMER),
   ]);
   res.json({
     ...testAccountMetadata(u, demo),
@@ -334,6 +338,8 @@ async function profile(req, res) {
     rating: u.rating,
     driverRating,
     customerRating,
+    driverRatingCount,
+    customerRatingCount,
     driverCompletedOrders,
     customerCompletedOrders,
     hasPortalAdminAccess: Boolean(linkedPortalAdmin),

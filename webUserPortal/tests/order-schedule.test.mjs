@@ -6,7 +6,7 @@ import ts from 'typescript';
 const source = readFileSync(new URL('../app/customer/order-schedule.ts', import.meta.url), 'utf8');
 const module = { exports: {} };
 vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, { module, exports: module.exports, Date, Error });
-const { buildOrderSchedule, scheduleDefaults } = module.exports;
+const { buildOrderSchedule, buildEditOrderSchedule, scheduleDefaults } = module.exports;
 const now = new Date(2026, 9, 29, 14, 21);
 function fields(overrides = {}) {
   const fd = new FormData();
@@ -37,6 +37,14 @@ test('quick modes ignore hidden schedule and previously selected free date', () 
     assert.equal(schedule.loadFrom.getTime(), now.getTime() + (withinHour ? 3600000 : 0));
   }
 });
+test('editing keeps the free-date window unless the customer renews it', () => {
+  const order = { freeDate: true, loadFrom: '2026-10-01T10:00:00.000Z', loadTo: '2026-10-01T11:00:00.000Z', unloadFrom: '2026-10-08T10:00:00.000Z', unloadTo: '2026-10-08T11:00:00.000Z', freeDateUntil: '2026-10-08T10:00:00.000Z' };
+  const kept = buildEditOrderSchedule(new FormData(), true, true, false, order, now);
+  assert.equal(kept.freeDateUntil.toISOString(), order.freeDateUntil);
+  const renewed = buildEditOrderSchedule(new FormData(), true, true, false, order, now, true);
+  assert.equal(renewed.loadFrom.getTime(), now.getTime());
+  assert.equal(renewed.freeDateUntil.getTime(), now.getTime() + 7 * 86400000);
+});
 test('invalid or missing scheduled windows are rejected', () => {
   assert.throws(() => buildOrderSchedule(new FormData(), true, false, false, now), /Вкажіть дати/);
   assert.throws(() => buildOrderSchedule(fields({loadTimeTo: '09:00'}), true, false, false, now), /Час до/);
@@ -63,7 +71,7 @@ test('create form reveals schedule on click and hides it for quick modes', async
     portalPath: path => `/portal${path}`,
   };
   const code = ts.transpileModule(`${formSource}\n globalThis.CreateForm = CreateForm;`, { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS } }).outputText;
-  vm.runInNewContext(code, { ...context, require: () => jsx, exports: {}, VIcon: () => null, AddressFields: () => null, CargoFields: () => null, CargoPhotoUpload: () => null, globalThis: context });
+  vm.runInNewContext(code, { ...context, require: () => jsx, exports: {}, VIcon: () => null, AddressFields: () => null, CargoFields: () => null, CargoPhotoUpload: () => null, GoogleRoutePreview: () => null, formatRouteDistance: String, globalThis: context });
   function nodes(tree) {
     if (!tree || typeof tree !== 'object') return [];
     return [tree, ...[tree.props?.children].flat(Infinity).flatMap(nodes)];

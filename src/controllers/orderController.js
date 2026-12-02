@@ -22,7 +22,7 @@ const {
   computeRouteDistanceKm,
   getDrivingDistanceKm,
 } = require("../services/routeDistance");
-const { getCompletedOrderCounts, getRoleRatings } = require("../utils/ratingStats");
+const { getCompletedOrderCounts, getRoleRatingSummaries } = require("../utils/ratingStats");
 const {
   getOrderLifecycle,
   getLifecycleCutoffDate,
@@ -138,22 +138,29 @@ async function applyRoleRatingsToOrderJsons(orderJsons) {
     customerCompletedOrders,
     driverCompletedOrders,
   ] = await Promise.all([
-    getRoleRatings(customerIds, "CUSTOMER"),
-    getRoleRatings(driverIds, "DRIVER"),
+    getRoleRatingSummaries(customerIds, "CUSTOMER"),
+    getRoleRatingSummaries(driverIds, "DRIVER"),
     getCompletedOrderCounts(customerIds, "CUSTOMER"),
     getCompletedOrderCounts(driverIds, "DRIVER"),
   ]);
 
   list.forEach((order) => {
     if (order.customer?.id) {
-      order.customer.rating = customerRatings[order.customer.id] ?? 5;
+      // rating stays 5 for users without ratings (older clients rely on it);
+      // ratingCount lets newer clients show "Новий замовник" instead.
+      const customerSummary = customerRatings[order.customer.id];
+      order.customer.rating = customerSummary?.rating ?? 5;
+      order.customer.ratingCount = customerSummary?.count ?? 0;
       order.customer.completedOrders = customerCompletedOrders[order.customer.id] ?? 0;
       order.customerRating = order.customer.rating;
+      order.customerRatingCount = order.customer.ratingCount;
       order.customerCompletedOrders = order.customer.completedOrders;
     }
     ["driver", "candidateDriver", "reservedDriver"].forEach((key) => {
       if (order[key]?.id) {
-        order[key].rating = driverRatings[order[key].id] ?? 5;
+        const driverSummary = driverRatings[order[key].id];
+        order[key].rating = driverSummary?.rating ?? 5;
+        order[key].ratingCount = driverSummary?.count ?? 0;
         order[key].completedOrders = driverCompletedOrders[order[key].id] ?? 0;
       }
     });
@@ -3563,15 +3570,18 @@ async function getOrderResponses(req, res) {
     });
     const driverIds = responses.map((r) => r.driver?.id).filter(Boolean);
     const [driverRatings, driverCompletedOrders] = await Promise.all([
-      getRoleRatings(driverIds, "DRIVER"),
+      getRoleRatingSummaries(driverIds, "DRIVER"),
       getCompletedOrderCounts(driverIds, "DRIVER"),
     ]);
     const result = responses.map((r) => {
       const json = r.toJSON();
-      const driverRating = r.driver?.id ? driverRatings[r.driver.id] : null;
+      const driverSummary = r.driver?.id ? driverRatings[r.driver.id] : null;
+      const driverRating = driverSummary ? driverSummary.rating ?? 5 : null;
+      const driverRatingCount = driverSummary?.count ?? 0;
       const driverCompletedOrderCount = r.driver?.id ? driverCompletedOrders[r.driver.id] ?? 0 : 0;
       if (json.driver && driverRating != null) {
         json.driver.rating = driverRating;
+        json.driver.ratingCount = driverRatingCount;
         json.driver.completedOrders = driverCompletedOrderCount;
       }
       return {
@@ -3579,6 +3589,7 @@ async function getOrderResponses(req, res) {
         driverName: r.driver?.name || null,
         driverPhone: canShareDriverContacts(order, r) ? r.driver?.phone || null : null,
         driverRating,
+        driverRatingCount,
         driverCompletedOrders: driverCompletedOrderCount,
       };
     });

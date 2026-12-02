@@ -32,8 +32,10 @@ export function buildOrderSchedule(raw: FormData, planned: boolean, freeDate: bo
 }
 
 // Keep an existing flexible window when editing unrelated fields.
-export function buildEditOrderSchedule(raw: FormData, planned: boolean, freeDate: boolean, withinHour: boolean, order: { freeDate?: boolean; loadFrom?: string; loadTo?: string; unloadFrom?: string; unloadTo?: string; freeDateUntil?: string }, now = new Date()) {
-  if (planned && freeDate && order.freeDate) {
+// renewFreeDate: the customer switched the free date off and on again, which
+// means "start a fresh 7-day window from now".
+export function buildEditOrderSchedule(raw: FormData, planned: boolean, freeDate: boolean, withinHour: boolean, order: { freeDate?: boolean; loadFrom?: string; loadTo?: string; unloadFrom?: string; unloadTo?: string; freeDateUntil?: string }, now = new Date(), renewFreeDate = false) {
+  if (planned && freeDate && order.freeDate && !renewFreeDate) {
     const dates = [order.loadFrom, order.loadTo, order.unloadFrom, order.unloadTo, order.freeDateUntil].map(value => new Date(value || ""));
     if (dates.every(value => Number.isFinite(value.getTime()))) {
       const [loadFrom, loadTo, unloadFrom, unloadTo, freeDateUntil] = dates;

@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from './Colors';
+import { formatMoneyUah } from '../format';
 
 const FIREWORKS = [
   { x: -168, y: -156, color: '#F59E0B', size: 16 },
@@ -45,8 +46,8 @@ export function getOrderCompletionEarnings(order) {
 }
 
 function formatEarnings(value) {
-  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '— грн';
-  return `${Math.round(Number(value)).toLocaleString('uk-UA')} грн`;
+  if (value === null || value === undefined || !Number.isFinite(Number(value)) || Number(value) <= 0) return '';
+  return formatMoneyUah(value);
 }
 
 export default function DriverCompletionCelebration({ visible, earnings, onClose }) {
@@ -153,11 +154,16 @@ export default function DriverCompletionCelebration({ visible, earnings, onClose
           <View style={styles.iconWrap}>
             <Ionicons name="checkmark-circle" size={52} color="#fff" />
           </View>
-          <Text style={styles.title}>Замовлення виконане</Text>
-          <Text style={styles.subtitle}>Ваш заробіток</Text>
-          <Text style={styles.earnings}>{formattedEarnings}</Text>
-          <Text style={styles.message}>Ви молодець! Так тримати!</Text>
-          <Pressable style={styles.button} onPress={onClose}>
+          {/* Shown right after DELIVERED: the customer still has to confirm. */}
+          <Text style={styles.title}>Вантаж доставлено!</Text>
+          {formattedEarnings ? (
+            <>
+              <Text style={styles.subtitle}>Ваш заробіток</Text>
+              <Text style={styles.earnings}>{formattedEarnings}</Text>
+            </>
+          ) : null}
+          <Text style={styles.message}>Чекаємо, поки замовник підтвердить доставку. Ви молодець!</Text>
+          <Pressable style={styles.button} onPress={onClose} accessibilityRole="button">
             <Text style={styles.buttonText}>Супер</Text>
           </Pressable>
         </Animated.View>

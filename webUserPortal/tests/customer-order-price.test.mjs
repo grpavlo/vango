@@ -40,7 +40,8 @@ function texts(node) {
 }
 test('list and kanban render the same price before and after driver selection', () => {
   const bindings = { customerOrderPrice, portalPath: p => p, customerOrderBadgeLabel: () => '', customerRoute: () => '',
-    customerOrderUpdate: () => '', customerInitials: () => '', customerDisplayName: () => '', orderTab: () => '', customerDate: () => '', VIcon: 'icon' };
+    customerOrderUpdate: () => '', customerInitials: () => '', customerDisplayName: () => '', orderTab: () => '', customerDate: () => '', VIcon: 'icon',
+    customerStatusChip: () => ({ label: '', tone: 'neutral' }), customerDriverName: () => '' };
   for (const name of ['CustomerOrderRow', 'CustomerKanbanCard']) {
     const render = load(name, bindings);
     for (const order of [

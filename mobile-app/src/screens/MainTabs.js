@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { InteractionManager } from 'react-native';
+import { InteractionManager, StyleSheet, View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useIsFocused } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AllOrdersScreen from './AllOrdersScreen';
 import CreateOrderScreen from './CreateOrderScreen';
 import SettingsScreen from './SettingsScreen';
@@ -21,6 +22,9 @@ export default function MainTabs({ navigation }) {
     driverOnboardingSeen, driverOnboardingPending, markDriverOnboardingSeen,
   } = useAuth();
   const [hasUnreadMyOrders, setHasUnreadMyOrders] = useState(false);
+  // Висота меню = вміст (іконка-«таблетка» + підпис) + системна панель навігації.
+  const insets = useSafeAreaInsets();
+  const tabBarBottom = Math.max(insets.bottom, 8);
   const focused = useIsFocused();
   const showDriverOnboarding = shouldShowDriverOnboarding({
     token, loading, role, needsProfileSetup, driverOnboardingSeen,
@@ -82,6 +86,7 @@ export default function MainTabs({ navigation }) {
 
   const myOrdersOptions = {
     title: 'Мої замовлення',
+    tabBarLabel: 'Замовлення',
     tabBarBadge: hasUnreadMyOrders ? ' ' : undefined,
     tabBarBadgeStyle: {
       backgroundColor: '#DC2626',
@@ -97,17 +102,30 @@ export default function MainTabs({ navigation }) {
     <Tab.Navigator
       key={role}
       screenOptions={({ route }) => ({
-        tabBarIcon: ({ color, size }) => {
+        tabBarIcon: ({ color, focused }) => {
           let name = 'list';
           if (route.name === 'Create') name = 'add-circle';
           if (route.name === 'All') name = 'map';
           if (route.name === 'MyOrders') name = 'briefcase';
           if (route.name === 'Settings') name = 'settings';
-          return <Ionicons name={name} size={size} color={color} />;
+          // Активний пункт: заповнена іконка на світло-зеленій «таблетці».
+          return (
+            <View style={[tabStyles.iconPill, focused && tabStyles.iconPillActive]}>
+              <Ionicons name={focused ? name : `${name}-outline`} size={22} color={color} />
+            </View>
+          );
         },
         tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.textSecondary,
-        tabBarStyle: { backgroundColor: colors.background },
+        tabBarInactiveTintColor: colors.gray600,
+        tabBarLabelStyle: { fontSize: 12, fontWeight: '600', marginTop: 2 },
+        tabBarIconStyle: { width: 56 },
+        tabBarStyle: {
+          backgroundColor: colors.surface,
+          borderTopColor: colors.border,
+          height: 58 + tabBarBottom,
+          paddingTop: 6,
+          paddingBottom: tabBarBottom,
+        },
         headerStyle: { backgroundColor: colors.background },
         headerTitleStyle: { color: colors.text },
         headerTitleAlign: 'center',
@@ -139,3 +157,14 @@ export default function MainTabs({ navigation }) {
   );
 }
 
+
+const tabStyles = StyleSheet.create({
+  iconPill: {
+    width: 56,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconPillActive: { backgroundColor: colors.primary100 },
+});

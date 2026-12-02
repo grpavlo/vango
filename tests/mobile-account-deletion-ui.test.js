@@ -4,7 +4,7 @@ const load = require('./load-mobile-module.cjs');
 const React = require('../mobile-app/node_modules/react');
 const hooks = {...React, useState:initial=>[initial,()=>{}],useLayoutEffect:fn=>fn(),useEffect:()=>{},useCallback:fn=>fn};
 const colors = load('src/components/Colors.js');
-const native = {View:'View',ScrollView:'ScrollView',ActivityIndicator:'Spinner',Image:'Image',StyleSheet:{create:styles=>styles}};
+const native = {View:'View',ScrollView:'ScrollView',ActivityIndicator:'Spinner',Image:'Image',Pressable:'Pressable',Text:'Text',Alert:{alert(){}},StyleSheet:{create:styles=>styles}};
 function elements(node,result=[]) {
   if(Array.isArray(node)) node.forEach(child=>elements(child,result));
   else if(node&&typeof node==='object'&&node.props){result.push(node);elements(node.props.children,result)}
@@ -76,6 +76,8 @@ test('deletion remains available in Settings while profile data is still loading
       '../components/ListItem':'ListItem','../components/Colors':colors,
       '../components/ProfileCardSkeleton':'Skeleton','../components/HeaderActions':'Header',
       '../../app.json':{expo:{version:'test'}},
+      '../components/LoadErrorNotice':'LoadErrorNotice','../loadError':{loadErrorMessage:(e,f)=>f},
+      '../format':load('src/format.js'),
     });
     const nodes=elements(module.default({navigation:{setOptions(){},navigate:route=>navigations.push(route)}}));
     const item=nodes.find(node=>node.type==='ListItem'&&node.props.title==='Видалити акаунт');
@@ -88,7 +90,9 @@ test('registration and unfinished profile screens expose deletion without first 
     const destinations=[];
     const dependencies={react:hooks,'react-native':native,'../AuthContext':{useAuth:()=>({role})},
       '../components/AppButton':'Button','../components/RoleSwitch':'RoleSwitch',
-      './EditCustomerProfileScreen':'CustomerProfile','./EditProfile':'DriverProfile'};
+      './EditCustomerProfileScreen':'CustomerProfile','./EditProfile':'DriverProfile',
+      '../loadError':{loadErrorMessage:(e,f)=>f},'@expo/vector-icons':{Ionicons:'Icon',MaterialCommunityIcons:'Icon'},
+      '../components/Colors':colors};
     const filename=role?'src/screens/RoleProfileWrapper.js':'src/screens/RoleScreen.js';
     const module=load(filename,dependencies);
     const nodes=elements(module.default({navigation:{navigate:route=>destinations.push(route)}}));

@@ -14,8 +14,21 @@ import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
 import { colors } from "./Colors";
 import { ensurePhotoPermission } from "../photoPermissions";
+import { chooseDialog } from "./ConfirmDialog";
 
-export default function PhotoPicker({ photos, onChange, maxCount = 10 }) {
+// variant="tile": одна плитка «Додати фото» з мініатюрами поруч (форма замовлення).
+// required — підпис «обов'язково», error — текст помилки під полем.
+// canRemove(uri) — false для фото, які прибрати не можна (уже збережені на сервері).
+export default function PhotoPicker({
+  photos,
+  onChange,
+  canRemove = () => true,
+  maxCount = 10,
+  variant = "buttons",
+  label,
+  required = false,
+  error,
+}) {
   // нормалізуємо у масив рядків-URL
   const list = Array.isArray(photos)
     ? photos.filter(Boolean)
@@ -96,6 +109,98 @@ export default function PhotoPicker({ photos, onChange, maxCount = 10 }) {
     }
   }
 
+  async function chooseSource() {
+    if (maxCount > 1 && list.length >= maxCount) {
+      toast.show(`Максимум ${maxCount} фотографій`);
+      return;
+    }
+    const source = await chooseDialog({
+      title: "Додати фото",
+      options: [
+        { label: "Зробити фото", value: "camera", icon: "camera-outline" },
+        { label: "Вибрати з галереї", value: "library", icon: "images-outline" },
+      ],
+    });
+    if (source) await pickPhoto(source);
+  }
+
+  const preview = previewIndex !== null && list.length > 0 && (
+    <Modal visible transparent onRequestClose={closePreview}>
+      <View style={styles.modal}>
+        <Image
+          source={{ uri: list[previewIndex] }}
+          style={styles.full}
+          resizeMode="contain"
+        />
+        <View
+          style={styles.swipeCloseLayer}
+          onTouchStart={handlePreviewTouchStart}
+          onTouchEnd={handlePreviewTouchEnd}
+        />
+        <TouchableOpacity style={styles.close} onPress={closePreview} accessibilityLabel="Закрити">
+          <Ionicons name="close" size={32} color="#fff" />
+        </TouchableOpacity>
+        {previewIndex !== null && canRemove(list[previewIndex]) ? (
+          <TouchableOpacity
+            style={styles.delete}
+            accessibilityLabel="Видалити фото"
+            onPress={() => {
+              onChange(list.filter((_, idx) => idx !== previewIndex));
+              closePreview();
+            }}
+          >
+            <Ionicons name="trash" size={32} color="#fff" />
+          </TouchableOpacity>
+        ) : null}
+      </View>
+    </Modal>
+  );
+
+  if (variant === "tile") {
+    const canAddMore = maxCount <= 1 || list.length < maxCount;
+    return (
+      <View>
+        {label ? (
+          <Text style={styles.tileLabel}>
+            {label}
+            {required ? <Text style={styles.tileRequired}> · обов'язково</Text> : null}
+          </Text>
+        ) : null}
+        <View style={styles.tileGrid}>
+          {list.map((p, i) => (
+            <TouchableOpacity
+              key={`${p}-${i}`}
+              onPress={() => setPreviewIndex(i)}
+              accessibilityLabel={`Фото ${i + 1}`}
+            >
+              <Image source={{ uri: p }} style={styles.tileThumb} />
+            </TouchableOpacity>
+          ))}
+          {canAddMore && (
+            <Pressable
+              onPress={chooseSource}
+              accessibilityRole="button"
+              accessibilityLabel="Додати фото"
+              style={({ pressed }) => [
+                styles.tile,
+                list.length === 0 && styles.tileWide,
+                error && styles.tileError,
+                pressed && styles.actionPressed,
+              ]}
+            >
+              <Ionicons name="camera-outline" size={24} color={error ? "#C62828" : colors.green} />
+              <Text style={[styles.tileText, error && { color: "#C62828" }]}>
+                {list.length === 0 ? "Додати фото" : maxCount <= 1 ? "Замінити" : "Ще фото"}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+        {error ? <Text style={styles.tileErrorText}>{error}</Text> : null}
+        {preview}
+      </View>
+    );
+  }
+
   return (
     <View style={styles.container}>
       <View style={styles.row}>
@@ -127,40 +232,7 @@ export default function PhotoPicker({ photos, onChange, maxCount = 10 }) {
           ))}
         </ScrollView>
       )}
-      {previewIndex !== null && list.length > 0 && (
-        <Modal visible transparent onRequestClose={closePreview}>
-          <View style={styles.modal}>
-            <Image
-              source={{ uri: list[previewIndex] }}
-              style={styles.full}
-              resizeMode="contain"
-            />
-            <View
-              style={styles.swipeCloseLayer}
-              onTouchStart={handlePreviewTouchStart}
-              onTouchEnd={handlePreviewTouchEnd}
-            />
-            <TouchableOpacity
-              style={styles.close}
-              onPress={closePreview}
-            >
-              <Ionicons name="close" size={32} color="#fff" />
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.delete}
-              onPress={() => {
-                const newPhotos = list.filter(
-                  (_, idx) => idx !== previewIndex
-                );
-                onChange(newPhotos);
-                closePreview();
-              }}
-            >
-              <Ionicons name="trash" size={32} color="#fff" />
-            </TouchableOpacity>
-          </View>
-        </Modal>
-      )}
+      {preview}
     </View>
   );
 }
@@ -180,6 +252,26 @@ const styles = StyleSheet.create({
   actionPressed: { backgroundColor: "#F3F4F6" },
   actionText: { fontWeight: "600", color: colors.text },
   thumbnail: { width: 100, height: 100, marginRight: 8 },
+  tileLabel: { fontSize: 14, fontWeight: "600", color: colors.text, marginBottom: 8 },
+  tileRequired: { fontWeight: "400", color: colors.gray600 },
+  tileGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  tileThumb: { width: 84, height: 84, borderRadius: 12 },
+  tile: {
+    width: 84,
+    height: 84,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderStyle: "dashed",
+    borderColor: colors.green,
+    backgroundColor: "#F0FDF4",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  tileWide: { width: "100%", height: 96 },
+  tileError: { borderColor: "#C62828", backgroundColor: "#FEF2F2" },
+  tileText: { fontSize: 14, fontWeight: "600", color: colors.green },
+  tileErrorText: { marginTop: 6, fontSize: 13, color: "#C62828" },
   modal: {
     flex: 1,
     backgroundColor: "black",

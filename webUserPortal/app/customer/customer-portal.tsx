@@ -1,13 +1,16 @@
 "use client";
 
-import { ChangeEvent, FormEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { ChangeEvent, FormEvent, Fragment, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { ordersWord } from "../plural";
-import { GooglePlacePicker, type GooglePoint } from "../google-maps";
+import { formatRating, realRating } from "../rating";
+import { GooglePlacePicker, GoogleRoutePreview, type GooglePoint } from "../google-maps";
 import { portalPath } from "../portal-path";
 import { FactVisual } from "./fact-visual";
 import Reports from "./reports/reports";
 import { buildEditOrderSchedule, buildOrderSchedule, scheduleDefaults } from "./order-schedule";
 import { VIcon } from "./v-icon";
+import { AccountDeletionSection } from "../account-deletion";
+import { NOTIFICATION_ICON, getNotificationView, groupNotificationsByDay } from "../notification-kind";
 export { VIcon } from "./v-icon";
 
 export type CustomerView = "loading" | "orders" | "reports" | "settings" | "profile" | "create" | "createLocal" | "createLong" | "notifications" | "support" | "orderDetail" | "orderCreated" | "orderActive" | "orderReport";
@@ -28,10 +31,14 @@ type UserProfile = {
   selfiePhoto?: string | null;
   city?: string;
   customerRating?: number;
+  customerRatingCount?: number;
   customerCompletedOrders?: number;
   driverRating?: number;
-  driverCompletedOrders?: number;
+  driverRatingCount?: number;
   completedOrders?: number;
+  rating?: number;
+  ratingCount?: number;
+  driverCompletedOrders?: number;
   hasPortalAdminAccess?: boolean;
 };
 
@@ -82,7 +89,7 @@ type CustomerOrder = {
   loadHelp?: boolean;
   unloadHelp?: boolean;
   photos?: string[] | string;
-  history?: Array<{ status?: string; at?: string; photo?: string | string[]; photos?: string[] | string; field?: string; fromPrice?: number | string | null; toPrice?: number | string | null; changedByRole?: string; changedById?: number | string }>;
+  history?: Array<{ status?: string; at?: string; photo?: string | string[]; photos?: string[] | string; field?: string; fromPrice?: number | string | null; toPrice?: number | string | null; changedByRole?: string; changedById?: number | string; label?: string; reason?: string }>;
   myRating?: RatingResult | null;
   receivedRating?: RatingResult | null;
 };
@@ -102,6 +109,7 @@ type CustomerOrderResponse = {
   driverName?: string | null;
   driverPhone?: string | null;
   driverRating?: number | null;
+  driverRatingCount?: number | null;
   driverCompletedOrders?: number | null;
   driver?: UserProfile | null;
 };
@@ -119,6 +127,8 @@ type PortalNotification = {
     reason?: string | null;
     supportQuestionId?: string | number;
     ratingId?: string | number;
+    orderNumber?: string | number;
+    eventType?: string;
   };
 };
 
@@ -255,12 +265,14 @@ function CustomerSystemConfirm({
   confirmLabel = "Підтвердити",
   cancelLabel = "Скасувати",
   loading,
+  loadingLabel,
   danger,
   onConfirm,
   onCancel,
 }: {
   title: string;
   message: string;
+  loadingLabel?: string;
   danger?: boolean;
   confirmLabel?: string;
   cancelLabel?: string;
@@ -277,7 +289,7 @@ function CustomerSystemConfirm({
       </div>
       <div className="system-modal-actions">
         <button type="button" className="system-modal-secondary" onClick={onCancel} disabled={loading}>{cancelLabel}</button>
-        <button type="button" className={danger ? "customer-primary system-modal-danger" : "customer-primary"} onClick={onConfirm} disabled={loading}>{loading ? (danger ? "Видаляємо..." : "Підтверджуємо...") : confirmLabel}</button>
+        <button type="button" className={danger ? "customer-primary system-modal-danger" : "customer-primary"} onClick={onConfirm} disabled={loading}>{loading ? loadingLabel || (danger ? "Видаляємо..." : "Підтверджуємо...") : confirmLabel}</button>
       </div>
     </section>
   </div>;
@@ -294,15 +306,20 @@ function customerStatusLabel(status?: string) {
   const labels: Record<string, string> = {
     CREATED: "Створено",
     PRICE_UPDATED: "Ціну змінено",
-    ACCEPTED: "Прийнято",
-    IN_PROGRESS: "В роботі",
+    // Ті самі назви, що в застосунку (mobile-app OrderDetailScreen statusLabels).
+    ACCEPTED: "Водій в дорозі",
+    IN_PROGRESS: "Водій отримав вантаж",
     DELIVERED: "Доставлено",
     COMPLETED: "Виконано",
-    PENDING: "Очікує",
+    PENDING: "Очікує підтвердження",
     CANCELLED: "Скасовано",
     REJECTED: "Відхилено",
   };
   return status ? labels[status] || status : "Створено";
+}
+
+function customerKnownStatus(status?: string) {
+  return Boolean(status) && customerStatusLabel(status) !== status;
 }
 
 function customerOrderBadgeLabel(order: CustomerOrder) {
@@ -497,7 +514,18 @@ function OrderViewSwitch({ value, onChange }: { value: OrdersViewMode; onChange:
 
 function CustomerOrderRow({ order }: { order: CustomerOrder }) {
   const driver = order.driver || order.candidateDriver || order.reservedDriver || null;
-  return <a className="created-order-row" href={portalPath(`/customer/orders/${order.id}`)}><div><span className={`big-status ${orderTab(order.status) === "В роботі" ? "blue" : "green"}`}>{customerOrderBadgeLabel(order)}</span><h3>Замовлення № {order.orderNumber || order.id}</h3><p>{customerRoute(order)}</p></div><div><span>Водій</span><strong>{driver ? customerDisplayName(driver) : "Ще не призначено"}</strong></div><div><span>Оновлення</span><strong>{customerOrderUpdate(order)}</strong></div><div><span>Сума</span><strong>{customerOrderPrice(order)}</strong></div><VIcon name="chevron"/></a>;
+  const chip = customerStatusChip(order);
+  const createdAt = order.createdAt || order.updatedAt;
+  return <a className="created-order-row order-row-v2" href={portalPath(`/customer/orders/${order.id}`)}>
+    <div className="order-row-main">
+      <div className="order-row-top"><span className={`order-stage-chip tone-${chip.tone}`}>{chip.label}</span><small>№ {order.orderNumber || order.id}{createdAt ? ` · ${customerDate(createdAt)}` : ""}</small></div>
+      <h3>{customerRoute(order)}</h3>
+    </div>
+    <div className="order-row-meta"><span>Водій</span><strong>{driver ? customerDriverName(driver) : "Ще не обрано"}</strong></div>
+    <div className="order-row-meta"><span>Оновлення</span><strong>{customerOrderUpdate(order)}</strong></div>
+    <div className="order-row-price"><span>Сума</span><strong>{customerOrderPrice(order)}</strong></div>
+    <VIcon name="chevron"/>
+  </a>;
 }
 
 function CustomerKanbanCard({ order }: { order: CustomerOrder }) {
@@ -556,8 +584,18 @@ function LiveHeader({ title, profile }: { title: string; profile: UserProfile | 
   return <header className="customer-topbar"><div><small>{profile?.isDispatcher ? "Кабінет диспетчера" : "Кабінет замовника"}</small><h1>{title}</h1></div><div className="customer-tools"><ThemeToggle/><a href={portalPath("/customer/support")} aria-label="Підтримка"><VIcon name="headset"/></a><NotificationBell href={portalPath("/customer/notifications")}/><a className="customer-profile-link" href={portalPath("/customer/settings")} aria-label="Відкрити налаштування профілю"><CustomerAvatar profile={profile} className="mini-avatar"/></a></div></header>;
 }
 
-function LiveCustomerShell({ view, title, profile, children }: { view: CustomerView; title: string; profile: UserProfile | null; children: ReactNode }) {
-  return <main className="customer-shell"><aside className="customer-sidebar"><a className="customer-brand" href={portalPath("/customer/orders")}><span className="customer-brand-logo"><img src={portalPath("/logo.png")} alt="" /></span><strong>VanGo</strong></a><CustomerNav view={view} isDispatcher={profile?.isDispatcher}/><div className="customer-sidebar-foot"><a className="customer-sidebar-profile" href={portalPath("/customer/settings")} aria-label="Відкрити налаштування профілю"><CustomerAvatar profile={profile} className="mini-avatar"/><p><strong>{customerDisplayName(profile)}</strong><small>{profile?.isDispatcher ? "Диспетчер" : customerRoleLabel(profile?.role)}</small></p></a></div></aside><section className="customer-workspace"><LiveHeader title={title} profile={profile}/><div className={`customer-content ${view==="profile"?"profile-content":""}`}>{children}</div><div className="customer-mobile-nav"><CustomerNav view={view} isDispatcher={profile?.isDispatcher}/></div></section></main>;
+function LiveCustomerShell({ view, title, profile, children, toast }: { view: CustomerView; title: string; profile: UserProfile | null; children: ReactNode; toast?: string }) {
+  return <main className="customer-shell"><aside className="customer-sidebar"><a className="customer-brand" href={portalPath("/customer/orders")}><span className="customer-brand-logo"><img src={portalPath("/logo.png")} alt="" /></span><strong>VanGo</strong></a><CustomerNav view={view} isDispatcher={profile?.isDispatcher}/><div className="customer-sidebar-foot"><a className="customer-sidebar-profile" href={portalPath("/customer/settings")} aria-label="Відкрити налаштування профілю"><CustomerAvatar profile={profile} className="mini-avatar"/><p><strong>{customerDisplayName(profile)}</strong><small>{profile?.isDispatcher ? "Диспетчер" : customerRoleLabel(profile?.role)}</small></p></a></div></aside><section className="customer-workspace"><LiveHeader title={title} profile={profile}/><div className={`customer-content ${view==="profile"?"profile-content":""}`}>{children}</div><div className="customer-mobile-nav"><CustomerNav view={view} isDispatcher={profile?.isDispatcher} compact/></div></section>{toast && <div className="customer-toast"><span>✓</span>{toast}</div>}</main>;
+}
+
+// Порожній стан: значок, пояснення звичайними словами і, за потреби, кнопка дії.
+export function EmptyState({ icon, title, text, action, compact = false }: { icon: string; title: string; text: string; action?: { label: string; href: string }; compact?: boolean }) {
+  return <div className={`customer-empty empty-state${compact ? " compact" : " customer-card"}`}>
+    <span className="empty-illustration"><VIcon name={icon} size={30}/></span>
+    <h3>{title}</h3>
+    <p>{text}</p>
+    {action && <a className="customer-primary empty-state-action" href={action.href}>{action.label}</a>}
+  </div>;
 }
 
 function LiveOrdersView({ orders }: { orders: CustomerOrder[] }) {
@@ -581,7 +619,9 @@ function LiveOrdersView({ orders }: { orders: CustomerOrder[] }) {
     "Історія": orders.filter((order) => orderTab(order.status) === "Історія").length,
   };
 
-  return <>{deletedNotice && <div className="customer-card customer-live-state" role="status">Замовлення видалено</div>}<div className="customer-page-intro"><div><h2>Мої замовлення</h2></div><a className="customer-primary" href={portalPath("/customer/create")}><VIcon name="plus" size={19}/>Створити замовлення</a></div><section className="customer-card orders-empty-card"><div className="customer-tabs">{Object.entries(counts).map(([name, count]) => <button key={name} className={tab === name ? "active" : ""} onClick={() => setTab(name)}>{name}<span>{count}</span></button>)}</div>{showViewSwitch && <div className="orders-panel-head"><div><h3>Активні перевезення</h3><p>{visibleOrders.length} {ordersWord(visibleOrders.length)} у вибраній вкладці</p></div><OrderViewSwitch value={viewMode} onChange={setViewMode}/></div>}{visibleOrders.length ? activeViewMode === "list" ? <div className="customer-orders-list">{visibleOrders.map((order) => <CustomerOrderRow order={order} key={order.id}/>)}</div> : <CustomerOrdersKanban tab={tab} orders={visibleOrders}/> : <div className="customer-empty compact"><span className="empty-illustration"><VIcon name="case" size={32}/></span><h3>Тут поки немає замовлень</h3><p>У цьому розділі немає записів для вашого акаунта.</p></div>}</section></>;
+  return <>{deletedNotice && <div className="customer-card customer-live-state" role="status">Замовлення видалено</div>}{orders.length > 0 && <div className="customer-page-intro actions-only"><a className="customer-primary orders-create-button" href={portalPath("/customer/create")}><VIcon name="plus" size={19}/><span>Створити замовлення</span></a></div>}<section className="customer-card orders-empty-card"><div className="customer-tabs">{Object.entries(counts).map(([name, count]) => <button key={name} className={tab === name ? "active" : ""} onClick={() => setTab(name)}>{name}<span>{count}</span></button>)}</div>{showViewSwitch && visibleOrders.length > 0 && <div className="orders-panel-head"><div><h3>Активні перевезення</h3><p>{visibleOrders.length} {ordersWord(visibleOrders.length)} у вибраній вкладці</p></div><OrderViewSwitch value={viewMode} onChange={setViewMode}/></div>}{visibleOrders.length ? activeViewMode === "list" ? <div className="customer-orders-list">{visibleOrders.map((order) => <CustomerOrderRow order={order} key={order.id}/>)}</div> : <CustomerOrdersKanban tab={tab} orders={visibleOrders}/> : tab === "Історія"
+      ? <EmptyState icon="check" title="Історія порожня" text="Тут будуть виконані та скасовані замовлення." compact/>
+      : <EmptyState icon="case" title={tab === "В роботі" ? "Немає замовлень у роботі" : "Немає створених замовлень"} text={tab === "В роботі" ? "Тут з’являться замовлення, для яких ви обрали водія." : "Створіть замовлення, і водії запропонують вам ціну."} action={{ label: "Створити замовлення", href: portalPath("/customer/create") }} compact/>}</section></>;
 }
 
 function LiveReportsView({ orders }: { orders: CustomerOrder[] }) {
@@ -590,7 +630,11 @@ function LiveReportsView({ orders }: { orders: CustomerOrder[] }) {
   const totalSpend = completed.reduce((sum, order) => sum + (Number(order.finalPrice ?? order.price) || 0), 0);
   const totalDistance = orders.reduce((sum, order) => sum + (Number(order.distance) || 0), 0);
 
-  return <div className="reports-page"><div className="customer-page-intro"><div><h2>Звіти</h2></div></div><div className="report-kpis"><article className="customer-card report-kpi green"><div><span>Всього замовлень</span><strong>{orders.length}</strong><p>{active} зараз у роботі</p></div><i><VIcon name="case"/></i></article><article className="customer-card report-kpi blue"><div><span>Виконано</span><strong>{completed.length}</strong><p>доставлені або завершені</p></div><i><VIcon name="check"/></i></article><article className="customer-card report-kpi orange"><div><span>Сума</span><strong>{customerMoney(totalSpend)}</strong><p>{totalDistance ? `${totalDistance.toLocaleString("uk-UA")} км` : "дистанція не вказана"}</p></div><i><VIcon name="chart"/></i></article></div><section className="customer-card report-table-card"><div className="report-section-head"><div><h3>Замовлення</h3><p>Останні записи поточного користувача</p></div><span>{orders.length} записів</span></div><div className="report-table-scroll"><table className="report-table orders-report"><thead><tr><th>№</th><th>Маршрут</th><th>Водій</th><th>Дата</th><th>Статус</th><th>Сума</th></tr></thead><tbody>{orders.length ? orders.map((order) => {
+  if (orders.length === 0) {
+    return <EmptyState icon="chart" title="Звіт з’явиться після першого замовлення" text="Тут буде статистика ваших перевезень: кількість замовлень, виконані й витрати." action={{ label: "Створити замовлення", href: portalPath("/customer/create") }}/>;
+  }
+  const totalKm = Math.round(totalDistance);
+  return <div className="reports-page"><div className="report-kpis"><article className="customer-card report-kpi green"><div><span>Всього замовлень</span><strong>{orders.length}</strong><p>{active} зараз у роботі</p></div><i><VIcon name="case"/></i></article><article className="customer-card report-kpi blue"><div><span>Виконано</span><strong>{completed.length}</strong><p>доставлені або завершені</p></div><i><VIcon name="check"/></i></article><article className="customer-card report-kpi orange"><div><span>Сума</span><strong>{customerMoney(totalSpend)}</strong><p>{totalKm ? `за ${totalKm.toLocaleString("uk-UA")} км перевезень` : "за виконані замовлення"}</p></div><i><VIcon name="chart"/></i></article></div><section className="customer-card report-table-card"><div className="report-section-head"><div><h3>Замовлення</h3><p>Усі ваші замовлення, від нових до найстаріших</p></div><span>{orders.length} записів</span></div><div className="report-table-scroll"><table className="report-table orders-report"><thead><tr><th>№</th><th>Маршрут</th><th>Водій</th><th>Дата</th><th>Статус</th><th>Сума</th></tr></thead><tbody>{orders.length ? orders.map((order) => {
     const driver = order.driver || order.candidateDriver || order.reservedDriver || null;
     return <tr key={order.id}><td><strong>{order.orderNumber || order.id}</strong></td><td>{customerRoute(order)}</td><td>{driver ? customerDisplayName(driver) : "Ще не призначено"}</td><td>{customerDate(order.createdAt || order.updatedAt)}</td><td><span className="status-dot">{customerStatusLabel(order.status)}</span></td><td className="positive-value">{customerOrderPrice(order)}</td></tr>;
   }) : <tr><td colSpan={6} className="portal-empty-cell">Для цього акаунта ще немає замовлень.</td></tr>}</tbody></table></div></section></div>;
@@ -703,7 +747,13 @@ function customerTimelineEntries(order: CustomerOrder, fallbackAt?: string): Cus
 // ціни водія під час вибору, а не зміна.
 function customerTimelineLabel(entries: CustomerTimelineEntry[], index: number) {
   const entry = entries[index];
-  if (entry?.status !== "PRICE_UPDATED") return customerStatusLabel(entry?.status);
+  if (entry?.status !== "PRICE_UPDATED") {
+    // Сервер підписує службові записи сам (наприклад, відмову від водія і повернення в пошук):
+    // їхніх кодів немає в словнику порталу, а «Створено» після відмови вводить в оману.
+    const serverLabel = entry?.label?.trim();
+    if (serverLabel && (entry?.reason || !customerKnownStatus(entry?.status))) return serverLabel;
+    return customerStatusLabel(entry?.status);
+  }
   const actors: Record<string, string> = { CUSTOMER: "Замовник", DRIVER: "Водій", BOTH: "Користувач" };
   const actor = (entry.changedByRole && actors[entry.changedByRole]) || (entry.changedByRole ? "Користувач" : "Система");
   const field = entry.field === "finalPrice" ? "фінальну ціну" : "ціну";
@@ -748,6 +798,23 @@ function responsePrice(order: CustomerOrder, response: CustomerOrderResponse) {
   return value ? customerMoney(value) : "Договірна";
 }
 
+// Число для порівняння пропозицій: та сама сума, що показує responsePrice.
+function responseTotalValue(order: CustomerOrder, response: CustomerOrderResponse) {
+  const isLocal = order.requestedOrderType === "LOCAL" || order.isIntraCity;
+  const raw = !isLocal && response.status === "COUNTER_OFFERED" && response.customerCounterPrice
+    ? response.customerCounterPrice
+    : isLocal || response.hourlyRate ? response.offerTotal : response.finalPriceOffer;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+const ARRIVAL_ETA_RANK: Record<string, number> = { UP_TO_15_MIN: 1, UP_TO_30_MIN: 2, UP_TO_1_HOUR: 3, SEVERAL_HOURS: 4, AT_APPOINTED_TIME: 5 };
+
+function responseEtaRank(response: CustomerOrderResponse) {
+  const key = response.arrivalEta?.trim();
+  return key && ARRIVAL_ETA_RANK[key] ? ARRIVAL_ETA_RANK[key] : null;
+}
+
 function responseDriverName(response: CustomerOrderResponse) {
   return response.driverName || customerDisplayName(response.driver);
 }
@@ -778,6 +845,7 @@ function DriverOffers({
   const [counteringId, setCounteringId] = useState<number | null>(null);
   const [counterValue, setCounterValue] = useState("");
   const [error, setError] = useState("");
+  const [sortBy, setSortBy] = useState<"price" | "eta" | "rating">("price");
   const isLocalOrder = order.requestedOrderType === "LOCAL" || order.isIntraCity;
   const activeResponses = responses.filter((response) => ACTIVE_RESPONSE_STATUSES.has(response.status || ""));
 
@@ -847,52 +915,124 @@ function DriverOffers({
     }
   }
 
+  const ratingOf = (response: CustomerOrderResponse) => {
+    return realRating(
+      response.driverRating ?? response.driver?.driverRating,
+      response.driverRatingCount ?? response.driver?.ratingCount,
+    );
+  };
+  const tripsOf = (response: CustomerOrderResponse) => {
+    const value = Number(response.driverCompletedOrders ?? response.driver?.driverCompletedOrders ?? response.driver?.completedOrders);
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  };
+  const totals = activeResponses.map((response) => responseTotalValue(order, response)).filter((v): v is number => v !== null);
+  const etas = activeResponses.map(responseEtaRank).filter((v): v is number => v !== null);
+  const compare = activeResponses.length > 1;
+  const cheapest = compare && totals.length > 1 && Math.min(...totals) < Math.max(...totals) ? Math.min(...totals) : null;
+  const fastest = compare && etas.length > 1 && Math.min(...etas) < Math.max(...etas) ? Math.min(...etas) : null;
+  const showRate = activeResponses.some((r) => r.hourlyRate);
+  const showMin = activeResponses.some((r) => r.minHours);
+  const showEta = isLocalOrder || activeResponses.some((r) => r.arrivalEta?.trim());
+  const last = Number.POSITIVE_INFINITY;
+  const sorted = [...activeResponses].sort((a, b) => {
+    if (sortBy === "eta") return (responseEtaRank(a) ?? last) - (responseEtaRank(b) ?? last);
+    if (sortBy === "rating") return (ratingOf(b) ?? 0) - (ratingOf(a) ?? 0) || tripsOf(b) - tripsOf(a);
+    return (responseTotalValue(order, a) ?? last) - (responseTotalValue(order, b) ?? last);
+  });
+  const columns = 2 + (showRate ? 1 : 0) + (showMin ? 1 : 0) + (showEta ? 1 : 0) + 1;
+
   return <section className="customer-card driver-offers-live">
     <div className="offer-section-head">
       <div>
-        <h3>Пропозиції водіїв</h3>
-        <p>Оберіть водія, щоб підтвердити перевезення</p>
+        <h3>Пропозиції водіїв <span className="offer-count">{activeResponses.length}</span></h3>
+        <p>Порівняйте пропозиції й оберіть водія</p>
       </div>
-      <span>{activeResponses.length}</span>
+      {compare && <label className="offer-sort">Сортувати
+        <select value={sortBy} onChange={(event) => setSortBy(event.target.value as "price" | "eta" | "rating")}>
+          <option value="price">за ціною</option>
+          {showEta && <option value="eta">за часом прибуття</option>}
+          <option value="rating">за рейтингом</option>
+        </select>
+      </label>}
     </div>
-    <div className="driver-offers-list">
-      {activeResponses.map((response) => {
-        const driver = response.driver || null;
-        const rating = response.driverRating ?? driver?.driverRating;
-        const completed = response.driverCompletedOrders ?? driver?.driverCompletedOrders ?? driver?.completedOrders ?? 0;
-        const canCounter = !isLocalOrder && ["RESPONDED", "CALL_MADE", "PENDING_CONFIRM", "DISCUSSING"].includes(response.status || "");
-        const waitingForDriver = !isLocalOrder && response.status === "COUNTER_OFFERED";
-        return <article className="driver-offer-card" key={response.id}>
-          <div className="offer-title">
-            <span className="mini-avatar green">{customerInitials(driver || { name: responseDriverName(response) })}</span>
-            <div>
-              <strong>{responseDriverName(response)}</strong>
-              <small>★ {Number(rating ?? 5).toFixed(1)} · ✓ {completed} виконаних</small>
-            </div>
-            <span>{responseStatusLabel(response.status)}</span>
-          </div>
-          <div className="offer-values">
-            {response.hourlyRate ? <p><span>Ставка</span><strong>{customerMoney(response.hourlyRate)}/год</strong></p> : null}
-            {response.minHours ? <p><span>Мінімум</span><strong>{Number(response.minHours).toLocaleString("uk-UA")} год</strong></p> : null}
-            <p><span>Разом</span><strong>{responsePrice(order, response)}</strong></p>
-            {(order.requestedOrderType === "LOCAL" || order.isIntraCity || response.arrivalEta?.trim()) && <p><span>Прибуде</span><strong>{arrivalEtaLabel(response.arrivalEta)}</strong></p>}
-          </div>
-          {waitingForDriver && <div className="counter-note"><VIcon name="money" size={18}/><span>Ви запропонували іншу ціну. Очікуємо рішення водія.</span></div>}
-          {counteringId === response.id && <form className="counter-offer-form" onSubmit={(event) => submitCounter(event, response)}>
-            <label>Ваша фінальна ціна, грн<input type="number" min="1" step="1" value={counterValue} onChange={(event) => setCounterValue(event.target.value)} autoFocus/></label>
-            <div><button type="button" onClick={() => setCounteringId(null)}>Скасувати</button><button className="customer-primary" disabled={busyAction === `counter-${response.id}`}>{busyAction === `counter-${response.id}` ? "Надсилаємо..." : "Надіслати"}</button></div>
-          </form>}
-          <div className="offer-actions live-offer-actions">
-            <button className="customer-primary choose-driver-button" type="button" onClick={() => confirm(response)} disabled={Boolean(busyAction) || waitingForDriver}>
-              {busyAction === `confirm-${response.id}` ? "Підтверджуємо..." : "Обрати водія"}
-            </button>
-            {canCounter && <button className="offer-counter-button" type="button" onClick={() => startCounter(response)} disabled={Boolean(busyAction)}>Інша ціна</button>}
-            <button className="offer-reject-button" type="button" onClick={() => reject(response)} disabled={Boolean(busyAction)}>
-              {busyAction === `reject-${response.id}` ? "Відхиляємо..." : "Відхилити"}
-            </button>
-          </div>
-        </article>;
-      })}
+    <div className="offer-table-wrap">
+      <table className="offer-table">
+        <thead><tr>
+          <th>Водій</th>
+          {showRate && <th>Ставка</th>}
+          {showMin && <th>Мінімум</th>}
+          {showEta && <th>Прибуде</th>}
+          <th>Разом</th>
+          <th><span className="visually-hidden">Дії</span></th>
+        </tr></thead>
+        <tbody>
+          {sorted.map((response, index) => {
+            const rating = ratingOf(response);
+            const trips = tripsOf(response);
+            const total = responseTotalValue(order, response);
+            const eta = responseEtaRank(response);
+            const isCheapest = cheapest !== null && total === cheapest;
+            const isFastest = fastest !== null && eta === fastest;
+            const canCounter = !isLocalOrder && ["RESPONDED", "CALL_MADE", "PENDING_CONFIRM", "DISCUSSING"].includes(response.status || "");
+            const waitingForDriver = !isLocalOrder && response.status === "COUNTER_OFFERED";
+            const primary = index === 0 && !waitingForDriver;
+            const statusText = response.status && response.status !== "RESPONDED" ? responseStatusLabel(response.status) : "";
+            return <Fragment key={response.id}>
+              <tr className={waitingForDriver ? "waiting" : undefined}>
+                <td data-label="Водій">
+                  <div className="offer-driver">
+                    <span className="mini-avatar green">{customerInitials(response.driver || { name: responseDriverName(response) })}</span>
+                    <div>
+                      <strong>{responseDriverName(response)}</strong>
+                      <small>{rating != null ? [`★ ${formatRating(rating)}`, trips ? `${trips} ${customerTripsWord(trips)}` : ""].filter(Boolean).join(" · ") : "Новий водій · ще немає оцінок"}</small>
+                      {statusText && <em className="offer-status">{statusText}</em>}
+                    </div>
+                  </div>
+                </td>
+                {showRate && <td data-label="Ставка">{response.hourlyRate ? `${customerMoney(response.hourlyRate)}/год` : "—"}</td>}
+                {showMin && <td data-label="Мінімум">{response.minHours ? `${Number(response.minHours).toLocaleString("uk-UA")} год` : "—"}</td>}
+                {showEta && <td data-label="Прибуде">{response.arrivalEta?.trim() ? arrivalEtaLabel(response.arrivalEta) : "—"}{isFastest && <span className="offer-badge fast">Найшвидше</span>}</td>}
+                <td data-label="Разом"><strong className="offer-total">{isLocalOrder && total ? `від ${customerMoney(total)}` : responsePrice(order, response)}</strong>{isCheapest && <span className="offer-badge cheap">Найдешевше</span>}</td>
+                <td className="offer-row-actions">
+                  <button className={primary ? "customer-primary offer-choose" : "offer-choose secondary"} type="button" onClick={() => confirm(response)} disabled={Boolean(busyAction) || waitingForDriver}>
+                    {busyAction === `confirm-${response.id}` ? "Підтверджуємо..." : "Обрати"}
+                  </button>
+                  {canCounter && <button className="offer-link" type="button" onClick={() => startCounter(response)} disabled={Boolean(busyAction)}>Інша ціна</button>}
+                  <button className="offer-link danger" type="button" onClick={() => reject(response)} disabled={Boolean(busyAction)}>
+                    {busyAction === `reject-${response.id}` ? "Відхиляємо..." : "Відхилити"}
+                  </button>
+                </td>
+              </tr>
+              {(waitingForDriver || counteringId === response.id) && <tr className="offer-extra"><td colSpan={columns}>
+                {waitingForDriver && <div className="counter-note"><VIcon name="money" size={18}/><span>Ви запропонували іншу ціну. Очікуємо рішення водія.</span></div>}
+                {counteringId === response.id && (() => {
+                  const driverPrice = responseTotalValue(order, response);
+                  const mine = Number(counterValue);
+                  const diff = driverPrice && Number.isFinite(mine) && mine > 0 ? Math.round(mine - driverPrice) : 0;
+                  const sending = busyAction === `counter-${response.id}`;
+                  return <form className="offer-counter-inline" onSubmit={(event) => submitCounter(event, response)}>
+                    <div className="offer-counter-compare">
+                      {driverPrice ? <p><span>Ціна водія</span><strong>{customerMoney(driverPrice)}</strong></p> : null}
+                      <label><span>Ваша ціна</span>
+                        <span className="offer-counter-input">
+                          <input type="number" min="1" step="1" inputMode="numeric" value={counterValue} onChange={(event) => setCounterValue(event.target.value)} autoFocus aria-label="Ваша ціна, грн"/>
+                          <em>грн</em>
+                        </span>
+                      </label>
+                      {diff !== 0 && <small className={diff < 0 ? "less" : "more"}>{diff < 0 ? `на ${customerMoney(-diff)} менше` : `на ${customerMoney(diff)} більше`}</small>}
+                    </div>
+                    <p className="offer-counter-hint">Водій отримає вашу ціну й вирішить, погодитися чи ні.</p>
+                    <div className="offer-counter-actions">
+                      <button type="button" className="offer-link" onClick={() => setCounteringId(null)}>Скасувати</button>
+                      <button className="customer-primary offer-choose" disabled={sending}>{sending ? "Надсилаємо..." : "Надіслати ціну"}</button>
+                    </div>
+                  </form>;
+                })()}
+              </td></tr>}
+            </Fragment>;
+          })}
+        </tbody>
+      </table>
     </div>
     {error && <p className="customer-form-error">{error}</p>}
   </section>;
@@ -985,6 +1125,8 @@ function OrderEditForm({ order, onSaved, onCancel }: { order: CustomerOrder; onS
   });
   const planned = !isLocalOrder || timing === "SCHEDULED";
   const [freeDate, setFreeDate] = useState(Boolean(order.freeDate));
+  // Turning the free date off and on again renews its 7-day window from now.
+  const [freeDateRenewed, setFreeDateRenewed] = useState(false);
   const [payment, setPayment] = useState<"cash" | "card">(order.payment || "cash");
   const [agreedPrice, setAgreedPrice] = useState(!isLocalOrder && Boolean(order.agreedPrice));
   const [saving, setSaving] = useState(false);
@@ -1033,7 +1175,7 @@ function OrderEditForm({ order, onSaved, onCancel }: { order: CustomerOrder; onS
     const effectiveFreeDate = planned && freeDate;
     let schedule;
     try {
-      schedule = buildEditOrderSchedule(raw, planned, effectiveFreeDate, timing === "WITHIN_1_HOUR", order);
+      schedule = buildEditOrderSchedule(raw, planned, effectiveFreeDate, timing === "WITHIN_1_HOUR", order, new Date(), freeDateRenewed);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Перевірте дату та час"); return;
     }
@@ -1054,7 +1196,9 @@ function OrderEditForm({ order, onSaved, onCancel }: { order: CustomerOrder; onS
 
     fd.append("requestedOrderType", order.requestedOrderType || (isLocalOrder ? "LOCAL" : "LONG_DISTANCE"));
     fd.append("timingOption", isLocalOrder ? timing : "");
-    if (!(effectiveFreeDate && order.freeDate)) fd.append("freeDate", effectiveFreeDate ? "true" : "false");
+    // The server rebuilds the free-date window whenever freeDate is sent, so
+    // omit it only when an existing window should be kept as is.
+    if (!(effectiveFreeDate && order.freeDate && !freeDateRenewed)) fd.append("freeDate", effectiveFreeDate ? "true" : "false");
     fd.append("loadFrom", schedule.loadFrom.toISOString());
     fd.append("loadTo", schedule.loadTo.toISOString());
     fd.append("unloadFrom", schedule.unloadFrom.toISOString());
@@ -1097,8 +1241,8 @@ function OrderEditForm({ order, onSaved, onCancel }: { order: CustomerOrder; onS
             {[["ASAP", "Якнайшвидше"], ["WITHIN_1_HOUR", "До 1 год"], ["SCHEDULED", "Запланувати"]].map(([value, label]) => <button key={value} type="button" className={timing === value ? "active" : ""} aria-pressed={timing === value} onClick={() => setTiming(value)}>{label}</button>)}
           </div>}
           {planned && <>
-            <label className="toggle-row order-edit-free-date"><span><strong>Вільна дата</strong><small>Водій погодить день і час із вами</small></span><input type="checkbox" checked={freeDate} onChange={event => setFreeDate(event.target.checked)}/><i aria-hidden="true"/></label>
-            {freeDate ? <p>Замовлення актуальне 7 днів у вибраному місті завантаження.</p> : <div className="order-edit-date-grid">
+            <label className="toggle-row order-edit-free-date"><span><strong>Вільна дата</strong><small>Водій погодить день і час із вами</small></span><input type="checkbox" checked={freeDate} onChange={event => { setFreeDate(event.target.checked); if (!event.target.checked) setFreeDateRenewed(true); }}/><i aria-hidden="true"/></label>
+            {freeDate ? <p>{order.freeDate && !freeDateRenewed && order.freeDateUntil ? `Вільна дата діє до ${new Date(order.freeDateUntil).toLocaleDateString("uk-UA")}. Щоб продовжити ще на 7 днів від сьогодні, вимкніть і знову ввімкніть перемикач.` : "Замовлення буде актуальне 7 днів від сьогодні у вибраному місті завантаження."}</p> : <div className="order-edit-date-grid">
               <label>Дата початку завантаження<input name="loadDate" type="date" defaultValue={dateInputValue(order.loadFrom)} required/></label>
               <label>Час від завантаження<input name="loadTimeFrom" type="time" defaultValue={timeInputValue(order.loadFrom)} required/></label>
               <label>Дата завершення завантаження<input name="loadDateTo" type="date" defaultValue={dateInputValue(order.loadTo)} required/></label>
@@ -1159,6 +1303,78 @@ function OrderEditForm({ order, onSaved, onCancel }: { order: CustomerOrder; onS
   </form>;
 }
 
+// Єдиний словник статусів, як у застосунку (mobile-app/src/orderStatus.js, роль замовника).
+// Тони: neutral — нічого не відбувається, action — потрібна ваша дія, progress — у процесі,
+// done — завершено, danger — скасовано.
+function customerStatusChip(order: CustomerOrder): { label: string; tone: "neutral" | "action" | "progress" | "done" | "danger" } {
+  switch (order.status) {
+    case "CREATED":
+    case "PRICE_UPDATED":
+      return order.responseCount ? { label: "Очікує вашого рішення", tone: "action" } : { label: "Шукаємо водія", tone: "neutral" };
+    case "PENDING": return { label: "Очікує вашого рішення", tone: "action" };
+    case "ACCEPTED": return { label: "Водій в дорозі", tone: "progress" };
+    case "IN_PROGRESS": return { label: "Вантаж у водія", tone: "progress" };
+    case "DELIVERED": return { label: "Підтвердьте доставку", tone: "action" };
+    case "COMPLETED": return { label: "Виконано", tone: "done" };
+    case "CANCELLED": return { label: "Скасовано", tone: "danger" };
+    case "REJECTED": return { label: "Відмовлено", tone: "danger" };
+    default: return { label: customerStatusLabel(order.status), tone: "neutral" };
+  }
+}
+
+const CUSTOMER_STAGES = [
+  { label: "Пошук водія", statuses: ["CREATED"] },
+  { label: "Водій в дорозі", statuses: ["ACCEPTED"] },
+  { label: "Вантаж у водія", statuses: ["IN_PROGRESS"] },
+  { label: "Доставлено", statuses: ["DELIVERED"] },
+];
+
+// Індекс поточного етапу; 4 — усі етапи пройдено; -1 — смугу не показуємо.
+function customerStageIndex(status?: string) {
+  if (!status || ["CREATED", "PRICE_UPDATED"].includes(status)) return 0;
+  if (["ACCEPTED", "PENDING"].includes(status)) return 1;
+  if (status === "IN_PROGRESS") return 2;
+  if (status === "DELIVERED") return 3;
+  if (status === "COMPLETED") return 4;
+  return -1;
+}
+
+function customerStageTime(order: CustomerOrder, statuses: string[], fallback?: string) {
+  const entries = order.history || [];
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    if (entries[i]?.status && statuses.includes(entries[i].status as string) && entries[i].at) return entries[i].at;
+  }
+  return fallback;
+}
+
+function customerSettingsRating(profile?: { customerRating?: number; customerRatingCount?: number; customerCompletedOrders?: number } | null) {
+  const rating = realRating(profile?.customerRating, profile?.customerRatingCount);
+  const orders = profile?.customerCompletedOrders || 0;
+  if (rating == null) return "Новий замовник · ще немає оцінок";
+  return `★ ${formatRating(rating)} · ${orders} ${ordersWord(orders)}`;
+}
+
+function customerTripsWord(count: number) {
+  const n = Math.abs(count) % 100;
+  const last = n % 10;
+  if (n > 10 && n < 20) return "перевезень";
+  if (last === 1) return "перевезення";
+  if (last >= 2 && last <= 4) return "перевезення";
+  return "перевезень";
+}
+
+function customerDistanceKm(value: unknown) {
+  const km = Number(value);
+  if (!Number.isFinite(km) || km <= 0) return "";
+  const rounded = km < 10 ? Math.round(km * 10) / 10 : Math.round(km);
+  return `≈ ${rounded.toLocaleString("uk-UA")} км`;
+}
+
+// Ім'я водія без підстановки телефону: телефон показуємо окремо, один раз.
+function customerDriverName(profile?: Partial<UserProfile> | null) {
+  return profile?.name || [profile?.lastName, profile?.firstName].filter(Boolean).join(" ") || "Ім'я не вказано";
+}
+
 function LiveOrderDetailView({ order, responses, notification, onOrderUpdated, onResponsesUpdated }: { order: CustomerOrder; responses: CustomerOrderResponse[]; notification?: PortalNotification | null; onOrderUpdated: (order: CustomerOrder) => void; onResponsesUpdated: (responses: CustomerOrderResponse[]) => void }) {
   const [editing, setEditing] = useState(false);
   const [dateHintDismissed, setDateHintDismissed] = useState(false);
@@ -1180,6 +1396,35 @@ function LiveOrderDetailView({ order, responses, notification, onOrderUpdated, o
   // until the driver has picked up the cargo.
   const canCancelDriver = order.status === "ACCEPTED" && Boolean(order.driverId);
   const openedFromReminder = Boolean(notification?.data?.reminderStep);
+  const statusChip = customerStatusChip(order);
+  const canCallDriver = Boolean(driver?.phone) && ["ACCEPTED", "PENDING", "IN_PROGRESS", "DELIVERED"].includes(order.status || "");
+  const driverRating = realRating(driver?.driverRating ?? driver?.rating, driver?.ratingCount);
+  const driverTrips = Number(driver?.driverCompletedOrders ?? driver?.completedOrders);
+  const driverMeta = [
+    driverRating != null ? `★ ${formatRating(driverRating)}` : "",
+    Number.isFinite(driverTrips) && driverTrips > 0 ? `${driverTrips} ${customerTripsWord(driverTrips)}` : driver ? "Новий водій" : "",
+    ["ACCEPTED", "PENDING"].includes(order.status || "") && order.selectedDriverArrivalEta ? `прибуде ${arrivalEtaLabel(order.selectedDriverArrivalEta)}` : "",
+  ].filter(Boolean).join(" · ");
+  const routeMeta = [
+    customerDistanceKm(order.distance),
+    order.cargoWeight ? `${Number(order.cargoWeight).toLocaleString("uk-UA")} кг` : "",
+    order.payment === "card" ? "карта" : "готівка",
+  ].filter(Boolean).join(" · ");
+  const detailFacts: Array<{ icon: string; label: string; value: string; tone: "blue" | "green" | "violet" | "teal" }> = [
+    { icon: "calendar", label: "Завантаження", value: customerLoadDateTime(order), tone: "blue" as const },
+    { icon: "clock", label: "Розвантаження", value: customerUnloadDateTime(order), tone: "green" as const },
+    { icon: "car", label: "Подача авто", value: orderSchedule(order), tone: "green" as const },
+    { icon: "cube", label: "Габарити", value: orderDimensions(order), tone: "violet" as const },
+    { icon: "money", label: "Ціна", value: priceText, tone: "teal" as const },
+  ].filter((fact) => fact.value && fact.value !== "-");
+  const stageIndex = customerStageIndex(order.status);
+  const isLocal = order.requestedOrderType === "LOCAL" || Boolean(order.isIntraCity);
+  const headMeta = [
+    `№ ${order.orderNumber || order.id}`,
+    createdAt ? `створено ${customerDateTime(createdAt)}` : "",
+    isLocal ? "місцеве" : "міжміське",
+    priceText,
+  ].filter(Boolean).join(" · ");
   useEffect(() => {
     setDateHintDismissed(false);
   }, [order.id, notification?.id]);
@@ -1265,24 +1510,42 @@ function LiveOrderDetailView({ order, responses, notification, onOrderUpdated, o
   }
 
   return <>
-    <a className="back-link" href={portalPath("/customer/orders")}><VIcon name="arrow"/>До замовлень</a>
+    <nav className="order-crumbs" aria-label="Навігація">
+      <a href={portalPath("/customer/orders")}>Мої замовлення</a><span aria-hidden="true">/</span><span>№ {order.orderNumber || order.id}</span>
+    </nav>
     <div className="order-detail-head">
-      <div>
-        <small>Замовлення № {order.orderNumber || order.id} · створено {customerDateTime(createdAt)}</small>
-        <h2>{customerRoute(order)}</h2>
+      <div className="order-head-main">
+        <div className="order-head-title">
+          <h2>{customerRoute(order)}</h2>
+          <span className={`order-stage-chip tone-${statusChip.tone}`}>{statusChip.label}</span>
+        </div>
+        <p className="order-head-meta">{headMeta}</p>
       </div>
       <div className="order-detail-actions">
-        <span className={`big-status ${orderTab(order.status) === "В роботі" ? "blue" : "green"}`}>{customerStatusLabel(order.status)}</span>
         {canEdit && <button className="order-edit-open order-delete-open" type="button" disabled={deleting} onClick={() => { setActionError(""); setDeleteOpen(true); }}>Видалити замовлення</button>}
+        {canCancelDriver && <button className="order-edit-open order-delete-open" type="button" disabled={cancellingDriver} onClick={() => { setActionError(""); setCancelDriverOpen(true); }}>{cancellingDriver ? "Скасовуємо..." : "Відмовитися від водія"}</button>}
         {canEdit && <button className="order-edit-open" type="button" onClick={() => setEditing(true)}><VIcon name="edit" size={18}/>Редагувати</button>}
-        {canCancelDriver && <button className="order-edit-open order-delete-open" type="button" disabled={cancellingDriver} onClick={() => { setActionError(""); setCancelDriverOpen(true); }}>{cancellingDriver ? "Скасовуємо..." : "Відмова водія"}</button>}
+        {canCallDriver && <a className="order-edit-open" href={`tel:${driver?.phone}`}><VIcon name="phone" size={18}/>Подзвонити водію</a>}
         {canConfirmDelivery && <button className="customer-primary order-confirm-delivery" type="button" onClick={() => { setActionError(""); setConfirmDeliveryOpen(true); }} disabled={completingDelivery}><VIcon name="check" size={18}/>{completingDelivery ? "Підтверджуємо..." : "Підтвердити доставку"}</button>}
       </div>
     </div>
 
-    {deleteOpen && <CustomerSystemConfirm title="Видалити замовлення?" message="Замовлення буде видалено. Цю дію неможливо скасувати." confirmLabel="Видалити" danger loading={deleting} onConfirm={removeOrder} onCancel={() => setDeleteOpen(false)}/>}
+    {stageIndex >= 0 && <section className="customer-card order-stage-card" aria-label="Етапи замовлення">
+      <ol className="order-stages">
+        {CUSTOMER_STAGES.map((stage, index) => {
+          const state = index < stageIndex ? "done" : index === stageIndex ? "current" : "todo";
+          const at = index <= stageIndex ? customerStageTime(order, stage.statuses, index === 0 ? createdAt : undefined) : undefined;
+          return <li key={stage.label} className={state} aria-current={state === "current" ? "step" : undefined}>
+            <i aria-hidden="true">{state === "done" ? <VIcon name="check" size={14}/> : index + 1}</i>
+            <span><strong>{stage.label}</strong>{at ? <small>{customerDateTime(at)}</small> : null}</span>
+          </li>;
+        })}
+      </ol>
+    </section>}
 
-    {cancelDriverOpen && <CustomerSystemConfirm title="Відмова водія" message="Скасувати підтвердження цього водія і знову відправити замовлення в активний пошук?" confirmLabel="Так, скасувати" cancelLabel="Ні" loading={cancellingDriver} onConfirm={cancelSelectedDriver} onCancel={() => setCancelDriverOpen(false)}/>}
+    {deleteOpen && <CustomerSystemConfirm title={`Видалити замовлення № ${order.orderNumber || order.id}?`} message="Водії більше не побачать його. Відновити замовлення не можна." confirmLabel="Видалити" cancelLabel="Залишити" danger loading={deleting} onConfirm={removeOrder} onCancel={() => setDeleteOpen(false)}/>}
+
+    {cancelDriverOpen && <CustomerSystemConfirm title="Відмовитися від водія?" message={`Водія буде знято із замовлення № ${order.orderNumber || order.id}, і воно знову з'явиться в пошуку.`} confirmLabel="Відмовитися" cancelLabel="Залишити водія" danger loadingLabel="Скасовуємо..." loading={cancellingDriver} onConfirm={cancelSelectedDriver} onCancel={() => setCancelDriverOpen(false)}/>}
 
     {confirmDeliveryOpen && <CustomerSystemConfirm title="Підтвердити доставку?" message="Після підтвердження замовлення перейде в історію, а виконання буде завершено." confirmLabel="Підтвердити" loading={completingDelivery} onConfirm={confirmDelivery} onCancel={() => setConfirmDeliveryOpen(false)}/>}
 
@@ -1301,37 +1564,47 @@ function LiveOrderDetailView({ order, responses, notification, onOrderUpdated, o
 
     <div className="order-detail-grid">
       <div>
-        {driver ? <section className="customer-card active-driver">
-          <div><span className="mini-avatar green">{customerInitials(driver)}</span><div><small>Водій</small><h3>{customerDisplayName(driver)}</h3><p>{driver.phone || driver.email || "Контакти водія не вказані"}</p></div></div>
-          {driver.phone && <a href={`tel:${driver.phone}`}><VIcon name="phone"/>Зателефонувати</a>}
-        </section> : <section className="customer-card active-driver">
-          <div><span className="mini-avatar green">VG</span><div><small>Водій</small><h3>Ще не призначено</h3><p>{order.responseCount ? `${proposalCount(order.responseCount)} від водіїв` : "Очікуємо пропозиції від водіїв"}</p></div></div>
-        </section>}
+        <div className="order-summary-row">
+          <section className="customer-card order-driver-card">
+            <small className="order-card-label">Водій</small>
+            {driver ? <div className="order-driver-row">
+              <span className="mini-avatar green">{customerInitials(driver)}</span>
+              <div>
+                <strong>{customerDriverName(driver)}</strong>
+                {driverMeta && <p>{driverMeta}</p>}
+                {driver.phone && <p className="order-driver-phone">{driver.phone}</p>}
+              </div>
+            </div> : <div className="order-driver-row">
+              <span className="mini-avatar">VG</span>
+              <div>
+                <strong>Ще не обрано</strong>
+                <p>{order.responseCount ? `${proposalCount(order.responseCount)} від водіїв` : "Очікуємо пропозиції від водіїв"}</p>
+              </div>
+            </div>}
+          </section>
+          <section className="customer-card order-route-card">
+            <small className="order-card-label">Маршрут</small>
+            <ul className="order-route-points">
+              <li className="from">{orderAddress(order.pickupAddress, order.pickupLocation, order.pickupCity)}</li>
+              <li className="to">{orderAddress(order.dropoffAddress, order.dropoffLocation, order.dropoffCity)}</li>
+            </ul>
+            {routeMeta && <p>{routeMeta}</p>}
+          </section>
+        </div>
         <OrderReceivedRatingCard rating={order.receivedRating}/>
         {(driver || order.driverId) && <CustomerRatingCard order={order} driver={driver}/>}
         <DriverOffers order={order} responses={responses} onOrderUpdated={onOrderUpdated} onResponsesUpdated={onResponsesUpdated}/>
         <section className="customer-card order-facts-card">
-          <h3>Маршрут і деталі</h3>
-          <div className="fact-route">
-            <i className="from"/><div><span>Звідки</span><strong>{orderAddress(order.pickupAddress, order.pickupLocation, order.pickupCity)}</strong></div>
-            <i className="to"/><div><span>Куди</span><strong>{orderAddress(order.dropoffAddress, order.dropoffLocation, order.dropoffCity)}</strong></div>
-          </div>
+          <h3>Деталі</h3>
           <div className="facts-visual-grid">
-            <FactVisual icon="calendar" label="Дата завантаження" value={customerLoadDateTime(order)} tone="blue"/>
-            <FactVisual icon="clock" label="Дата розвантаження" value={customerUnloadDateTime(order)} tone="green"/>
-            <FactVisual icon="route" label="Відстань" value={order.distance ? `≈ ${Number(order.distance).toLocaleString("uk-UA")} км` : "-"} tone="blue"/>
-            <FactVisual icon="cube" label="Габарити" value={orderDimensions(order)} tone="violet"/>
-            <FactVisual icon="case" label="Вага" value={order.cargoWeight ? `${Number(order.cargoWeight).toLocaleString("uk-UA")} кг` : "-"} tone="orange"/>
-            <FactVisual icon="car" label="Подача авто" value={orderSchedule(order)} tone="green"/>
-            <FactVisual icon="card" label="Оплата" value={order.payment === "card" ? "Карта" : "Готівка"} tone="teal"/>
-            <FactVisual icon="money" label="Ціна" value={priceText} tone="teal"/>
-            <FactVisual icon="edit" label="Опис" value={order.cargoType || "-"} tone="slate" wide/>
+            {detailFacts.map((fact, index) => <FactVisual key={fact.label} icon={fact.icon} label={fact.label} value={fact.value} tone={fact.tone} wide={detailFacts.length % 2 === 1 && index === detailFacts.length - 1}/>)}
+            {order.cargoType && <FactVisual icon="edit" label="Що веземо" value={order.cargoType} tone="slate" wide/>}
           </div>
           {photoSections.map((section) => <div className="order-photo-section" key={section.title}><h4>{section.title}</h4><div className="order-photo-grid">{section.photos.map((photo) => { const url = normalizePhotoUrl(photo); return <a key={photo} href={url} target="_blank" rel="noreferrer"><img src={url} alt={section.title}/></a>; })}</div></div>)}
         </section>
       </div>
       <aside className="customer-card order-side">
-        <h3>Стан замовлення</h3>
+        <h3>Хронологія</h3>
         <div className="timeline">{timelineEntries.map((entry, index) => <p className={customerTimelineClass(order, index, timelineEntries.length)} key={`${entry.status}-${entry.at}-${index}`}><i/><span><strong>{customerTimelineLabel(timelineEntries, index)}</strong><small>{customerDateTime(entry.at)}</small></span></p>)}</div>
       </aside>
     </div>
@@ -1340,14 +1613,14 @@ function LiveOrderDetailView({ order, responses, notification, onOrderUpdated, o
 
 function LiveCreateView({ view }: { view: "create" | "createLocal" | "createLong" }) {
   if (view === "createLocal") {
-    return <><div className="customer-page-intro"><div><h2>Створити місцеве перевезення</h2></div></div><CreateForm longDistance={false}/></>;
+    return <CreateForm longDistance={false}/>;
   }
 
   if (view === "createLong") {
-    return <><div className="customer-page-intro"><div><h2>Створити далеке перевезення</h2></div></div><CreateForm longDistance/></>;
+    return <CreateForm longDistance/>;
   }
 
-  return <><div className="create-choice-intro"><span>Нове замовлення</span><h2>Яке перевезення потрібне?</h2></div><div className="transport-types"><a href={portalPath("/customer/create/local")} className="customer-card"><span className="type-icon local"><VIcon name="clock" size={28}/></span><div><h3>Місцеве перевезення</h3><ul><li>Водії запропонують ціну та умови</li><li>Місто та передмістя</li><li>Погодинна оплата</li></ul></div><VIcon name="chevron"/></a><a href={portalPath("/customer/create/long-distance")} className="customer-card"><span className="type-icon long"><VIcon name="trail-sign" size={28}/></span><div><h3>Далеке перевезення</h3><ul><li>Ви пропонуєте ціну або обираєте «Договірна»</li><li>Для маршрутів поза містом</li></ul></div><VIcon name="chevron"/></a></div></>;
+  return <><div className="create-choice-intro"><h2>Яке перевезення потрібне?</h2></div><div className="transport-types"><a href={portalPath("/customer/create/local")} className="customer-card"><span className="type-icon local"><VIcon name="clock" size={28}/></span><div><h3>Місцеве перевезення</h3><ul><li>Водії запропонують ціну та умови</li><li>Місто та передмістя</li><li>Погодинна оплата</li></ul></div><VIcon name="chevron"/></a><a href={portalPath("/customer/create/long-distance")} className="customer-card"><span className="type-icon long"><VIcon name="route" size={28}/></span><div><h3>Далеке перевезення</h3><ul><li>Ви пропонуєте ціну або обираєте «Договірна»</li><li>Для маршрутів поза містом</li></ul></div><VIcon name="chevron"/></a></div></>;
 }
 
 function LiveSettingsView({ profile, onLogout }: { profile: UserProfile | null; onLogout: () => void }) {
@@ -1378,15 +1651,12 @@ function LiveSettingsView({ profile, onLogout }: { profile: UserProfile | null; 
 
   return (
     <>
-      <div className="customer-page-intro">
-        <div><h2>Налаштування</h2></div>
-      </div>
       <div className="settings-grid">
         <section className="customer-card profile-summary">
           <CustomerAvatar profile={profile} className="large-avatar"/>
           <div className="profile-name">
             <h3>{customerDisplayName(profile)}</h3>
-            <p><span>★</span> {Number(profile?.customerRating ?? 5).toFixed(1)} <b>✓ {profile?.customerCompletedOrders || 0}</b></p>
+            <p>{customerSettingsRating(profile)}</p>
             <small>{profile?.phone || profile?.email || "-"}</small>
           </div>
           <a className="profile-edit-link" href={portalPath("/customer/profile")}>
@@ -1421,6 +1691,7 @@ function LiveSettingsView({ profile, onLogout }: { profile: UserProfile | null; 
           )}
           {adminSwitchMessage && <p className="settings-message">{adminSwitchMessage}</p>}
           <button className="logout-button" onClick={onLogout}><VIcon name="logout"/>Вийти</button>
+          <AccountDeletionSection orderHref={(id) => portalPath(`/customer/orders/${id}`)}/>
           <p className="version">© {new Date().getFullYear()} VanGo (v{__APP_VERSION__}). Усі права захищені.</p>
         </div>
       </div>
@@ -1444,6 +1715,17 @@ function splitName(profile: UserProfile | null) {
 function LiveProfileView({ profile, onProfileSaved }: { profile: UserProfile | null; onProfileSaved: (profile: UserProfile) => void }) {
   const [form, setForm] = useState(() => ({ ...splitName(profile), phone: profile?.phone || "" }));
   const [message, setMessage] = useState("");
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState("");
+  const currentPhoto = photoPreview || (profile?.selfiePhoto ? normalizePhotoUrl(profile.selfiePhoto) : "");
+
+  function pickPhoto(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setPhotoFile(file);
+    setPhotoPreview(URL.createObjectURL(file));
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1451,10 +1733,19 @@ function LiveProfileView({ profile, onProfileSaved }: { profile: UserProfile | n
     if (!token) return;
     setMessage("");
     try {
+      // Нове фото надсилаємо тим самим запитом (multipart, поле selfiePhoto), як у застосунку.
+      let body: BodyInit = JSON.stringify(form);
+      if (photoFile) {
+        const fd = new FormData();
+        Object.entries(form).forEach(([key, value]) => fd.append(key, String(value ?? "")));
+        fd.append("selfiePhoto", photoFile, photoFile.name);
+        body = fd;
+      }
       const updated = await customerApiFetch<UserProfile>("/auth/customer-profile", token, {
         method: "POST",
-        body: JSON.stringify(form),
+        body,
       });
+      setPhotoFile(null);
       onProfileSaved(updated);
       setMessage("Профіль збережено");
     } catch (err) {
@@ -1462,10 +1753,15 @@ function LiveProfileView({ profile, onProfileSaved }: { profile: UserProfile | n
     }
   }
 
-  return <><a href={portalPath("/customer/settings")} className="back-link"><VIcon name="arrow"/>До налаштувань</a><div className="customer-page-intro"><div><h2>Мій профіль</h2></div></div><form className="customer-card profile-form" onSubmit={submit}><section><div><h3>Особисті дані</h3><p>Ім’я відображається водіям у ваших замовленнях</p></div><div className="profile-form-grid"><label>Прізвище<input value={form.lastName} onChange={(event) => setForm({ ...form, lastName: event.target.value })}/></label><label>Ім’я<input value={form.firstName} onChange={(event) => setForm({ ...form, firstName: event.target.value })}/></label><label>По батькові<input value={form.patronymic} onChange={(event) => setForm({ ...form, patronymic: event.target.value })}/></label></div></section><section><div><h3>Контакти</h3><p>Номер використовується для зв’язку</p></div><div className="profile-form-grid one"><label>Номер телефону<input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })}/></label></div></section><section><div><h3>Фото профілю</h3><p>Фото профілю можна оновити пізніше.</p></div><div className="photo-actions"><button type="button"><VIcon name="upload"/>Завантажити фото</button><button type="button">Зробити фото</button></div></section><div className="profile-form-actions"><span className="profile-save-message">{message}</span><a href={portalPath("/customer/settings")}>Скасувати</a><button className="customer-primary">Зберегти зміни</button></div></form></>;
+  return <><a href={portalPath("/customer/settings")} className="back-link"><VIcon name="arrow"/>До налаштувань</a><form className="customer-card profile-form" onSubmit={submit}><section><div><h3>Особисті дані</h3><p>Ім’я відображається водіям у ваших замовленнях</p></div><div className="profile-form-grid"><label>Прізвище<input value={form.lastName} onChange={(event) => setForm({ ...form, lastName: event.target.value })}/></label><label>Ім’я<input value={form.firstName} onChange={(event) => setForm({ ...form, firstName: event.target.value })}/></label><label>По батькові<input value={form.patronymic} onChange={(event) => setForm({ ...form, patronymic: event.target.value })}/></label></div></section><section><div><h3>Контакти</h3><p>Номер використовується для зв’язку</p></div><div className="profile-form-grid one"><label>Номер телефону<input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })}/></label></div></section><section><div><h3>Фото профілю</h3><p>Фото профілю можна оновити пізніше.</p></div><div className="photo-actions">{currentPhoto && <img className="profile-photo-preview" src={currentPhoto} alt="Фото профілю"/>}<label className="profile-photo-upload"><input type="file" accept="image/*" onChange={pickPhoto}/><VIcon name="upload"/>{currentPhoto ? "Замінити фото" : "Завантажити фото"}</label>{photoFile && <small>Фото збережеться після «Зберегти зміни»</small>}</div></section><div className="profile-form-actions"><span className="profile-save-message">{message}</span><a href={portalPath("/customer/settings")}>Скасувати</a><button className="customer-primary">Зберегти зміни</button></div></form></>;
 }
 
-function LiveCustomerPortal({ view, orderId }: { view: "orders" | "reports" | "settings" | "profile" | "create" | "createLocal" | "createLong" | "notifications" | "orderDetail"; orderId?: number }) {
+function LiveCustomerPortal({ view, orderId }: { view: "orders" | "reports" | "settings" | "profile" | "create" | "createLocal" | "createLong" | "notifications" | "support" | "orderDetail"; orderId?: number }) {
+  const [toast, setToast] = useState("");
+  const notify = useCallback((message: string) => {
+    setToast(message);
+    window.setTimeout(() => setToast(""), 2600);
+  }, []);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [order, setOrder] = useState<CustomerOrder | null>(null);
@@ -1542,14 +1838,14 @@ function LiveCustomerPortal({ view, orderId }: { view: "orders" | "reports" | "s
     window.location.href = portalPath("/");
   }
 
-  const title = view === "orders" ? "Мої замовлення" : view === "reports" ? "Звіти" : view === "settings" ? "Налаштування" : view === "profile" ? "Мій профіль" : view === "notifications" ? "Сповіщення" : view === "orderDetail" ? `Замовлення № ${order?.orderNumber || orderId || ""}` : "Створити";
-  return <LiveCustomerShell view={view} title={title} profile={profile}>{loading ? <div className="customer-card customer-live-state">Завантаження...</div> : error ? <div className="customer-card customer-live-state error">{error}</div> : view === "orders" ? <LiveOrdersView orders={orders}/> : view === "reports" ? profile?.isDispatcher ? <Reports token={getStoredUserToken()}/> : <LiveReportsView orders={orders}/> : view === "settings" ? <LiveSettingsView profile={profile} onLogout={logout}/> : view === "profile" ? <LiveProfileView profile={profile} onProfileSaved={setProfile}/> : view === "notifications" ? <Notifications role="customer"/> : view === "orderDetail" ? order ? <LiveOrderDetailView order={order} responses={orderResponses} notification={orderNotification} onOrderUpdated={setOrder} onResponsesUpdated={setOrderResponses}/> : <div className="customer-card customer-live-state error">Замовлення не знайдено</div> : <LiveCreateView view={view}/>}</LiveCustomerShell>;
+  const title = view === "orders" ? "Мої замовлення" : view === "reports" ? "Звіти" : view === "settings" ? "Налаштування" : view === "profile" ? "Мій профіль" : view === "notifications" ? "Сповіщення" : view === "support" ? "Технічна підтримка" : view === "orderDetail" ? "Мої замовлення" : "Нове замовлення";
+  return <LiveCustomerShell view={view} title={title} profile={profile} toast={toast}>{loading ? <div className="customer-card customer-live-state">Завантаження...</div> : error ? <div className="customer-card customer-live-state error">{error}</div> : view === "orders" ? <LiveOrdersView orders={orders}/> : view === "reports" ? profile?.isDispatcher ? <Reports token={getStoredUserToken()}/> : <LiveReportsView orders={orders}/> : view === "settings" ? <LiveSettingsView profile={profile} onLogout={logout}/> : view === "profile" ? <LiveProfileView profile={profile} onProfileSaved={setProfile}/> : view === "notifications" ? <Notifications role="customer"/> : view === "support" ? <Support notify={notify}/> : view === "orderDetail" ? order ? <LiveOrderDetailView order={order} responses={orderResponses} notification={orderNotification} onOrderUpdated={setOrder} onResponsesUpdated={setOrderResponses}/> : <div className="customer-card customer-live-state error">Замовлення не знайдено</div> : <LiveCreateView view={view}/>}</LiveCustomerShell>;
 }
 
-function CustomerNav({ view, isDispatcher = false }: { view: CustomerView; isDispatcher?: boolean }) {
+function CustomerNav({ view, isDispatcher = false, compact = false }: { view: CustomerView; isDispatcher?: boolean; compact?: boolean }) {
   const createActive = view === "create" || view === "createLocal" || view === "createLong";
   return <nav className="customer-nav" aria-label="Навігація кабінету замовника">
-    <a href={portalPath("/customer/orders")} className={view === "orders" || view === "orderDetail" || view === "orderCreated" || view === "orderActive" || view === "orderReport" ? "active" : ""}><VIcon name="case"/><span>Мої замовлення</span></a>
+    <a href={portalPath("/customer/orders")} className={view === "orders" || view === "orderDetail" || view === "orderCreated" || view === "orderActive" || view === "orderReport" ? "active" : ""}><VIcon name="case"/><span>{compact ? "Замовлення" : "Мої замовлення"}</span></a>
     <a href={portalPath("/customer/create")} className={createActive ? "active" : ""}><VIcon name="plus"/><span>Створити</span></a>
     <a href={portalPath("/customer/reports")} className={view === "reports" ? "active" : ""}><VIcon name="chart"/><span>Звіти</span></a>
     <a href={portalPath("/customer/settings")} className={view === "settings" || view === "profile" ? "active" : ""}><VIcon name="settings"/><span>Налаштування</span></a>
@@ -1609,10 +1905,17 @@ function isSameCityLongDistance(pickup: GooglePoint | null, dropoff: GooglePoint
   return !(typeof km === "number" && km > 70);
 }
 
-function AddressFields({ longDistance = false }: { longDistance?: boolean }) {
+type RouteDistance = { text: string; km: number | ""; pending: boolean };
+type RouteState = { pickup: GooglePoint | null; dropoff: GooglePoint | null; distance: RouteDistance };
+
+function AddressFields({ longDistance = false, onRouteChange }: { longDistance?: boolean; onRouteChange?: (route: RouteState) => void }) {
   const [pickup, setPickup] = useState<GooglePoint | null>(null);
   const [dropoff, setDropoff] = useState<GooglePoint | null>(null);
-  const [distance, setDistance] = useState<{ text: string; km: number | ""; pending: boolean }>({ text: "", km: "", pending: false });
+  const [distance, setDistance] = useState<RouteDistance>({ text: "", km: "", pending: false });
+
+  useEffect(() => {
+    onRouteChange?.({ pickup, dropoff, distance });
+  }, [pickup, dropoff, distance]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!pickup || !dropoff) {
@@ -1628,12 +1931,8 @@ function AddressFields({ longDistance = false }: { longDistance?: boolean }) {
 
   return <>
     <div className="create-address-grid">
-      <GooglePlacePicker name="pickup" label="Звідки" tone="green" onPointChange={setPickup}/>
-      <GooglePlacePicker name="dropoff" label="Куди" tone="orange" onPointChange={setDropoff}/>
-    </div>
-    <div className={`route-distance-summary ${distance.pending ? "pending" : ""}`}>
-      <VIcon name="route" size={18}/>
-      <span>{distance.text || "Відстань з’явиться після вибору двох точок"}</span>
+      <GooglePlacePicker name="pickup" label="Звідки" tone="green" mapMode="toggle" onPointChange={setPickup}/>
+      <GooglePlacePicker name="dropoff" label="Куди" tone="orange" mapMode="toggle" onPointChange={setDropoff}/>
     </div>
     {longDistance && !distance.pending && typeof distance.km === "number" && distance.km > 70 && normalizedCity(pickup?.city) !== "" && normalizedCity(pickup?.city) === normalizedCity(dropoff?.city) && <p className="orange-notice">Маршрут понад 70 км, тому замовлення буде оформлене як далеке.</p>}
     {longDistance && !distance.pending && isSameCityLongDistance(pickup, dropoff, distance.km) && <p className="orange-notice">Обидві адреси у місті {pickup?.city}, тому замовлення буде оформлене як місцеве. Далеке перевезення — для маршрутів між різними населеними пунктами або понад 70 км.</p>}
@@ -1713,6 +2012,9 @@ function CreateForm({ longDistance }: { longDistance: boolean }) {
   const [photoFiles, setPhotoFiles] = useState<File[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [route, setRoute] = useState<RouteState>({ pickup: null, dropoff: null, distance: { text: "", km: "", pending: false } });
+  const [cargoText, setCargoText] = useState("");
+  const [priceText, setPriceText] = useState("");
   const planned = longDistance || arrival === "planned";
   const effectiveFreeDate = planned && freeDate;
   const [defaultDates] = useState(() => scheduleDefaults());
@@ -1810,9 +2112,27 @@ function CreateForm({ longDistance }: { longDistance: boolean }) {
     }
   }
 
-  return <form className="create-order-form" onSubmit={submit} onChange={() => submitError && setSubmitError("")}>
-    <section className="customer-card form-section route-form"><div className="order-type-line"><div><small>Тип замовлення</small><strong>{longDistance ? "Далеке перевезення" : "Місцеве перевезення"}</strong></div><a href={portalPath("/customer/create")}>Змінити</a></div><AddressFields longDistance={longDistance}/></section>
-    <div className="create-form-columns"><div>
+  const timingLabel = longDistance
+    ? effectiveFreeDate ? "Вільна дата, 7 днів" : "За вказаними датами"
+    : arrival === "hour" ? "До 1 години" : arrival === "planned" ? effectiveFreeDate ? "Вільна дата, 7 днів" : "Заплановано" : "Якнайшвидше";
+  const priceLabel = !longDistance
+    ? "Погодинна, ціну запропонують водії"
+    : priceText.trim()
+      ? `${priceText.trim()} грн${negotiable ? " · договірна" : ""}`
+      : negotiable ? "Договірна" : "Не вказано";
+  const distanceLabel = route.distance.pending
+    ? "Рахуємо..."
+    : typeof route.distance.km === "number" && route.distance.km > 0 ? `≈ ${formatRouteDistance(route.distance.km)} км` : "—";
+  const missing = [
+    !route.pickup && "адреса «Звідки»",
+    !route.dropoff && "адреса «Куди»",
+    !cargoText.trim() && "опис вантажу",
+    !photoFiles.length && "фото вантажу",
+  ].filter(Boolean) as string[];
+
+  return <form className="create-order-form create-layout" onSubmit={submit} onChange={() => submitError && setSubmitError("")}>
+    <div className="create-main">
+      <section className="customer-card form-section route-form"><div className="order-type-line"><div><small>Тип замовлення</small><strong>{longDistance ? "Далеке перевезення" : "Місцеве перевезення"}</strong></div><a href={portalPath("/customer/create")}>Змінити</a></div><AddressFields longDistance={longDistance} onRouteChange={setRoute}/></section>
       <section className="customer-card form-section"><div className="section-heading"><span><VIcon name="clock"/></span><div><h3>{longDistance ? "Дата та час" : "Коли потрібне авто"}</h3><p>{longDistance ? "Вікно завантаження і розвантаження" : "Оберіть швидкість подачі автомобіля"}</p></div></div>{!longDistance && <div className="choice-pills" role="group" aria-label="Час подачі автомобіля"><button type="button" className={arrival === "now" ? "active" : ""} aria-pressed={arrival === "now"} onClick={() => setArrival("now")}>Якнайшвидше</button><button type="button" className={arrival === "hour" ? "active" : ""} aria-pressed={arrival === "hour"} onClick={() => setArrival("hour")}>До 1 год</button><button type="button" className={arrival === "planned" ? "active" : ""} aria-pressed={arrival === "planned"} onClick={() => setArrival("planned")}>Запланувати</button></div>}
         {planned && <div className="create-schedule-fields">
           <label className="toggle-row"><span><strong>Вільна дата</strong><small>Водій погодить день і час із вами</small></span><input type="checkbox" checked={freeDate} onChange={(event) => setFreeDate(event.target.checked)}/><i aria-hidden="true"/></label>
@@ -1832,14 +2152,25 @@ function CreateForm({ longDistance }: { longDistance: boolean }) {
           </>}
         </div>}
       </section>
+      <section className="customer-card form-section"><div className="section-heading"><span><VIcon name="edit"/></span><div><h3>Опис вантажу</h3><p>Додайте деталі, важливі для водія</p></div></div><textarea name="cargoType" placeholder="Наприклад: меблі, коробки, побутова техніка" onChange={(event) => setCargoText(event.target.value)}/><CargoPhotoUpload onFilesChange={setPhotoFiles}/></section>
       <section className="customer-card"><CargoFields/></section>
-    </div><div>
-      <section className="customer-card form-section"><div className="section-heading"><span><VIcon name="edit"/></span><div><h3>Опис вантажу</h3><p>Додайте деталі, важливі для водія</p></div></div><textarea name="cargoType" placeholder="Наприклад: меблі, коробки, побутова техніка"/><CargoPhotoUpload onFilesChange={setPhotoFiles}/></section>
-      {longDistance && <section className="customer-card form-section"><div className="section-heading"><span><VIcon name="case"/></span><div><h3>Вартість перевезення</h3><p>Запропонуйте ціну або залиште її договірною</p></div></div><div className="price-row"><label>Ціна, грн<input name="price" placeholder="0"/></label><label className="toggle-row compact"><span><strong>Договірна</strong><small>Ціну погодите з водієм</small></span><input type="checkbox" checked={negotiable} onChange={(event) => setNegotiable(event.target.checked)}/><i aria-hidden="true"/></label></div></section>}
-      {!longDistance && <div className="info-banner">Водії надішлють пропозиції з погодинною оплатою</div>}
+      {longDistance && <section className="customer-card form-section"><div className="section-heading"><span><VIcon name="case"/></span><div><h3>Вартість перевезення</h3><p>Запропонуйте ціну або залиште її договірною</p></div></div><div className="price-row"><label>Ціна, грн<input name="price" placeholder="0" onChange={(event) => setPriceText(event.target.value)}/></label><label className="toggle-row compact"><span><strong>Договірна</strong><small>Ціну погодите з водієм</small></span><input type="checkbox" checked={negotiable} onChange={(event) => setNegotiable(event.target.checked)}/><i aria-hidden="true"/></label></div></section>}
+    </div>
+    <aside className="customer-card create-summary" aria-label="Підсумок замовлення">
+      <h3>Підсумок</h3>
+      {route.pickup || route.dropoff
+        ? <GoogleRoutePreview pickup={route.pickup} dropoff={route.dropoff} pickupColor="#19aa56" dropoffColor="#ef7624" className="create-summary-map"/>
+        : <div className="create-summary-map placeholder"><VIcon name="route" size={22}/><span>Маршрут з’явиться після вибору адрес</span></div>}
+      <dl className="create-summary-rows">
+        <div><dt>Відстань</dt><dd>{distanceLabel}</dd></div>
+        <div><dt>Тип</dt><dd><span className={`order-stage-chip ${longDistance ? "tone-action" : "tone-progress"}`}>{longDistance ? "Далеке" : "Місцеве"}</span></dd></div>
+        <div><dt>Подача</dt><dd>{timingLabel}</dd></div>
+        <div><dt>{longDistance ? "Ціна" : "Оплата"}</dt><dd>{priceLabel}</dd></div>
+      </dl>
       {submitError && <div className="customer-form-error">{submitError}</div>}
       <button className="customer-primary submit-order" type="submit" disabled={submitting}>{submitting ? "Створюємо..." : "Створити замовлення"}</button>
-    </div></div>
+      <p className={`create-summary-missing ${missing.length ? "" : "ready"}`}>{missing.length ? `Лишилось заповнити: ${missing.join(", ")}` : "Усе готово, можна створювати"}</p>
+    </aside>
   </form>;
 }
 
@@ -1875,12 +2206,7 @@ function ReportOrderDetail({ orderId }: { orderId:number }) {
 function formatNotificationTime(value?: string) {
   const date = value ? new Date(value) : null;
   if (!date || Number.isNaN(date.getTime())) return "";
-  return date.toLocaleString("uk-UA", {
-    day: "2-digit",
-    month: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return date.toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" });
 }
 
 function getNotificationHref(item: PortalNotification, role: "customer" | "driver") {
@@ -1957,11 +2283,15 @@ export function Notifications({ role = "customer" }: { role?: "customer" | "driv
     }
   }
 
-  return <><div className="customer-page-intro"><div><h2>Сповіщення</h2></div>{unreadCount > 0 && <button className="mark-read" onClick={markAllRead}>Прочитати всі</button>}</div>{loading ? <div className="customer-card customer-live-state">Завантаження сповіщень...</div> : error ? <div className="customer-card customer-live-state error">{error}</div> : items.length === 0 ? <div className="customer-card customer-empty compact"><span className="empty-illustration"><VIcon name="bell" size={32}/></span><h3>Сповіщень поки немає</h3><p>Тут з’являтимуться push-події, які бекенд надсилає вашому акаунту.</p></div> : <div className="notification-list">{items.map((item) => {
+  return <>{unreadCount > 0 && <div className="customer-page-intro actions-only"><button className="mark-read" onClick={markAllRead}>Прочитати всі</button></div>}{loading ? <div className="customer-card customer-live-state">Завантаження сповіщень...</div> : error ? <div className="customer-card customer-live-state error">{error}</div> : items.length === 0 ? <div className="customer-card customer-empty compact"><span className="empty-illustration"><VIcon name="bell" size={32}/></span><h3>Сповіщень поки немає</h3><p>Тут з’являтимуться повідомлення про ваші замовлення.</p></div> : <div className="notification-list">{groupNotificationsByDay(items).map((section) => <section className="notification-day" key={section.title}><h3>{section.title}</h3>{section.items.map((item) => {
     const href = getNotificationHref(item, role);
-    const content = <><span className="notification-icon"><VIcon name={item.read ? "bell" : "bell"}/></span><div><strong>{item.title || "Сповіщення"}</strong>{item.body && <p>{item.body}</p>}<small>{formatNotificationTime(item.receivedAt)}</small></div>{!item.read && <i/>}{href && <VIcon name="chevron"/>}</>;
-    return href ? <a key={item.id} className={`customer-card notification-item ${item.read ? "" : "unread"}`} href={href} onClick={() => markRead(item.id)}>{content}</a> : <button key={item.id} className={`customer-card notification-item ${item.read ? "" : "unread"}`} onClick={() => markRead(item.id)}>{content}</button>;
-  })}</div>}</>;
+    const view = getNotificationView(item);
+    const meta = [view.orderNumber ? `№ ${view.orderNumber}` : "", formatNotificationTime(item.receivedAt)].filter(Boolean).join(" · ");
+    const showAction = Boolean(view.actionLabel && href && !item.read);
+    const className = `customer-card notification-item kind-${view.kind} ${item.read ? "" : "unread"}`;
+    const content = <><span className="notification-icon"><VIcon name={NOTIFICATION_ICON[view.kind]}/></span><div><strong>{view.title}</strong>{meta && <small>{meta}</small>}{view.body && <p>{view.body}</p>}{showAction && <span className="notification-action">{view.actionLabel}</span>}</div>{!item.read && <i aria-label="Непрочитане"/>}{href && !showAction && <VIcon name="chevron"/>}</>;
+    return href ? <a key={item.id} className={className} href={href} onClick={() => markRead(item.id)}>{content}</a> : <button key={item.id} className={className} onClick={() => markRead(item.id)}>{content}</button>;
+  })}</section>)}</div>}</>;
 }
 
 const SUPPORT_REFRESH_MS = 5000;
@@ -2168,7 +2498,7 @@ export function Support({ notify }: { notify: (message: string) => void }) {
   }
 
   return <>
-    {activeSupportPanel !== "bot" && <div className="customer-page-intro"><div><h2>Технічна підтримка</h2><p>Швидкі відповіді, робот підтримки та звернення до команди VanGo.</p></div></div>}
+    {activeSupportPanel !== "bot" && <div className="customer-page-intro"><div><p>Швидкі відповіді, робот підтримки та звернення до команди VanGo.</p></div></div>}
     <div className={`support-grid ${activeSupportPanel === "bot" ? "chat-mode" : ""}`}>
       <div className="support-main">
         <div className="support-action-row">
@@ -2246,7 +2576,7 @@ export function Support({ notify }: { notify: (message: string) => void }) {
 }
 
 export default function CustomerPortal({ view, orderId = 130 }: { view: CustomerView; orderId?: number }) {
-  if (view === "orders" || view === "reports" || view === "settings" || view === "profile" || view === "create" || view === "createLocal" || view === "createLong" || view === "notifications" || view === "orderDetail") {
+  if (view === "orders" || view === "reports" || view === "settings" || view === "profile" || view === "create" || view === "createLocal" || view === "createLong" || view === "notifications" || view === "support" || view === "orderDetail") {
     return <LiveCustomerPortal view={view} orderId={orderId}/>;
   }
 

@@ -4,19 +4,19 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 const read = path => fs.readFileSync(new URL(path, import.meta.url), 'utf8');
-function loadFunction(source, name) {
+function loadFunction(source, name, bindings = {}) {
   const ast = ts.createSourceFile('source.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const node = ast.statements.find(n => ts.isFunctionDeclaration(n) && n.name?.text === name);
   assert.ok(node, name);
   const js = ts.transpileModule(node.getText(ast), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
-  return vm.runInNewContext(`${js}; ${name}`, { Number, Math, exports: {} });
+  return vm.runInNewContext(`${js}; ${name}`, { Number, Math, exports: {}, ...bindings });
 }
 const driver = read('../app/driver/driver-order.tsx');
 const customer = read('../app/customer/customer-portal.tsx');
 const mobile = read('../../mobile-app/src/screens/OrderDetailScreen.js');
 test('execution status supersedes confirmed response; negotiation keeps response status', () => {
   const label = loadFunction(driver, 'statusText');
-  for (const [status, text] of Object.entries({ACCEPTED:'Прийнято', IN_PROGRESS:'В роботі', DELIVERED:'Доставлено', COMPLETED:'Виконано'})) {
+  for (const [status, text] of Object.entries({ACCEPTED:'Водій в дорозі', IN_PROGRESS:'Вантаж у водія', DELIVERED:'Чекаємо підтвердження', COMPLETED:'Виконано'})) {
     assert.equal(label({status, myResponseStatus:'CONFIRMED'}, 'active'), text);
   }
   assert.equal(label({status:'CREATED', myResponseStatus:'COUNTER_OFFERED'}, 'active'), 'Зустрічна пропозиція');
@@ -26,8 +26,10 @@ test('Ukrainian proposal counts include teens and compound numbers', () => {
   for (const [n, form] of [[0,'пропозицій'],[1,'пропозиція'],[2,'пропозиції'],[5,'пропозицій'],[11,'пропозицій'],[21,'пропозиція'],[22,'пропозиції'],[25,'пропозицій'],[111,'пропозицій']]) assert.equal(label(n), `${n} ${form}`);
 });
 test('post-call display reads submitted offer, not customer price or draft', () => {
-  const format = loadFunction(mobile, 'formatResponseFinalPrice');
-  assert.equal(format({finalPriceOffer:3500}), '3500 грн');
+  // Prices use the shared formatter with a thousands separator: «3 500 грн».
+  const formatMoneyUah = v => `${String(Math.round(Number(v))).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')} грн`;
+  const format = loadFunction(mobile, 'formatResponseFinalPrice', { formatMoneyUah });
+  assert.equal(format({finalPriceOffer:3500}), '3\u00a0500 грн');
   assert.equal(format({}), null);
   const start = mobile.indexOf('  function renderResultScreen()');
   const end = mobile.indexOf('  //', start + 5);

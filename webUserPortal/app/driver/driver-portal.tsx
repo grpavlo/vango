@@ -1,10 +1,13 @@
 "use client";
 
 import { FormEvent, ReactNode, useEffect, useState, type MouseEvent } from "react";
-import { ordersWord } from "../plural";
-import { NotificationBell, Notifications, Support, ThemeToggle } from "../customer/customer-portal";
+import { ordersWord, pluralUk } from "../plural";
+import { formatRating, realRating } from "../rating";
+import { EmptyState, NotificationBell, Notifications, Support, ThemeToggle } from "../customer/customer-portal";
 import { portalPath } from "../portal-path";
 import { VIcon } from "../customer/v-icon";
+import { AccountDeletionSection } from "../account-deletion";
+import { DriverProfileForm } from "./driver-profile-form";
 import { GoogleOrdersMap, GoogleRoutePreview, loadGoogleMaps, type GoogleRoutePoint } from "../google-maps";
 import { DriverOnboardingDialog, useDriverOnboarding } from "./driver-onboarding";
 
@@ -25,6 +28,7 @@ type DriverUserProfile = {
   patronymic?: string;
   selfiePhoto?: string | null;
   driverRating?: number;
+  driverRatingCount?: number;
   driverCompletedOrders?: number;
   isAdmin?: boolean;
   isDispatcher?: boolean;
@@ -54,13 +58,17 @@ type DriverAvailableOrder = {
   loadFrom?: string;
   loadTo?: string;
   timingOption?: string;
+  unloadTo?: string;
+  isDateOutdated?: boolean | string | number | null;
+  staleDays?: number | string | null;
+  staleSince?: string | null;
   price?: number | string | null;
   finalPrice?: number | string | null;
   agreedPrice?: boolean;
   requestedOrderType?: string;
   isIntraCity?: boolean;
   responseCount?: number;
-  customer?: { rating?: number; completedOrders?: number; customerCompletedOrders?: number };
+  customer?: { rating?: number; ratingCount?: number; completedOrders?: number; customerCompletedOrders?: number };
 };
 
 type DriverSavedSearch = {
@@ -363,13 +371,14 @@ function driverStatusLabel(order: DriverAvailableOrder) {
   const statusLabels: Record<string, string> = {
     CREATED: "Створено",
     PRICE_UPDATED: "Ціну змінено",
-    ACCEPTED: "Прийнято",
-    IN_PROGRESS: "В роботі",
-    DELIVERED: "Доставлено",
+    // Ті самі назви, що й у чипах застосунку для водія (mobile-app/src/orderStatus.js).
+    ACCEPTED: "Водій в дорозі",
+    IN_PROGRESS: "Вантаж у водія",
+    DELIVERED: "Чекаємо підтвердження",
     COMPLETED: "Виконано",
     CANCELLED: "Скасовано",
     REJECTED: "Відхилено",
-    PENDING: "Очікує",
+    PENDING: "Очікує рішення замовника",
   };
   if (["ACCEPTED", "IN_PROGRESS", "DELIVERED", "COMPLETED"].includes(order.status || "")) return statusLabels[order.status || ""];
   return (order.myResponseStatus && responseLabels[order.myResponseStatus]) || statusLabels[order.status || ""] || order.status || "Замовлення";
@@ -407,33 +416,66 @@ export function DriverLayout({ view, title, children, toast = "", profile }: { v
 }
 
 function DriverSettings({ profile, onLogout }: { profile: DriverUserProfile | null; onLogout: () => void }) {
-  return <DriverLayout view="settings" title="Налаштування" profile={profile}><div className="customer-page-intro"><div><h2>Налаштування водія</h2></div></div><div className="settings-grid"><section className="customer-card profile-summary"><DriverAvatar profile={profile} className="large-avatar"/><div className="profile-name"><h3>{driverDisplayName(profile)}</h3><p><span>★</span> {Number(profile?.driverRating ?? 5).toFixed(1)} <b>✓ {profile?.driverCompletedOrders || 0}</b></p><small>{profile?.phone || profile?.email || "-"}</small></div><a className="profile-edit-link" href={portalPath("/driver/profile")}><VIcon name="edit"/><span><strong>Редагувати профіль водія</strong><small>Документи, автомобіль і контакти</small></span><VIcon name="chevron"/></a></section><div className="settings-side"><section className="customer-card role-card"><div className="role-icon"><VIcon name="car"/></div><div><strong>Водій</strong><p>Приймайте та виконуйте замовлення.</p></div></section><section className="customer-card account-mode"><h3>Режим облікового запису</h3><div className="mode-switch"><a href={portalPath("/customer/settings")}><VIcon name="user"/>Замовник</a><button className="active"><VIcon name="car"/>Водій</button></div></section><button className="logout-button" onClick={onLogout}><VIcon name="logout"/>Вийти</button><p className="version">© {new Date().getFullYear()} VanGo (v{__APP_VERSION__}). Усі права захищені.</p></div></div></DriverLayout>;
-}
-
-function UploadPair({ label }: { label: string }) {
-  return <div className="driver-upload-group"><strong>{label}</strong><div><button type="button"><VIcon name="upload" size={17}/>Фото</button><button type="button"><VIcon name="image" size={17}/>Галерея</button></div></div>;
+  return <DriverLayout view="settings" title="Налаштування водія" profile={profile}><div className="settings-grid"><section className="customer-card profile-summary"><DriverAvatar profile={profile} className="large-avatar"/><div className="profile-name"><h3>{driverDisplayName(profile)}</h3><p>{driverSettingsRating(profile)}</p><small>{profile?.phone || profile?.email || "-"}</small></div><a className="profile-edit-link" href={portalPath("/driver/profile")}><VIcon name="edit"/><span><strong>Редагувати профіль водія</strong><small>Документи, автомобіль і контакти</small></span><VIcon name="chevron"/></a></section><div className="settings-side"><section className="customer-card role-card"><div className="role-icon"><VIcon name="car"/></div><div><strong>Водій</strong><p>Приймайте та виконуйте замовлення.</p></div></section><section className="customer-card account-mode"><h3>Режим облікового запису</h3><div className="mode-switch"><a href={portalPath("/customer/settings")}><VIcon name="user"/>Замовник</a><button className="active"><VIcon name="car"/>Водій</button></div></section><button className="logout-button" onClick={onLogout}><VIcon name="logout"/>Вийти</button><AccountDeletionSection orderHref={(id) => portalPath(`/driver/orders/${id}`)}/><p className="version">© {new Date().getFullYear()} VanGo (v{__APP_VERSION__}). Усі права захищені.</p></div></div></DriverLayout>;
 }
 
 function DriverProfile({ profile }: { profile: DriverUserProfile | null }) {
-  const [noTaxId, setNoTaxId] = useState(false);
   const [toast, setToast] = useState("");
-  const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setToast("Анкету водія збережено"); window.setTimeout(() => setToast(""), 2600); };
-  return <DriverLayout view="profile" title="Редагування профілю" toast={toast} profile={profile}><a className="back-link" href={portalPath("/driver/settings")}><VIcon name="arrow"/>До налаштувань</a><div className="customer-page-intro"><div><h2>Профіль водія</h2></div></div><form className="driver-profile-form" onSubmit={submit}>
-    <section className="customer-card driver-form-section"><div className="driver-form-title"><h3>Особисті дані</h3><p>Інформація для перевірки вашого профілю</p></div><div className="driver-field-grid"><label className="wide">ПІБ<input defaultValue={driverDisplayName(profile)}/></label><label className="wide">Номер телефону<input defaultValue={profile?.phone || ""}/></label><label>ІПН<input placeholder="XXXXXXXXXX" disabled={noTaxId}/></label><label className="check-field"><input type="checkbox" checked={noTaxId} onChange={(event) => setNoTaxId(event.target.checked)}/> Не маю ІПН</label></div></section>
-    <section className="customer-card driver-form-section"><div className="driver-form-title"><h3>Документи</h3><p>Додайте дані та фотографії документів</p></div><div className="document-grid"><div><h4>Паспорт</h4><div className="two-fields"><input placeholder="Серія"/><input placeholder="Номер"/></div><UploadPair label="Сторінка паспорта з фото"/><UploadPair label="Сторінка прописки"/></div><div><h4>Водійське посвідчення</h4><div className="two-fields"><input placeholder="Серія"/><input placeholder="Номер"/></div><UploadPair label="Фото посвідчення"/></div><div><h4>Техпаспорт автомобіля</h4><div className="two-fields"><input placeholder="Серія"/><input placeholder="Номер"/></div><UploadPair label="Фото техпаспорта"/></div></div></section>
-    <section className="customer-card driver-form-section"><div className="driver-form-title"><h3>Автомобіль</h3><p>Характеристики, які враховуються у пошуку замовлень</p></div><div className="driver-field-grid"><label className="wide">Державний номер<input placeholder="CA 0000 AA"/></label><label>Марка<input placeholder="Fiat"/></label><label>Модель<input placeholder="Ducato"/></label><label className="wide">Рік випуску<input placeholder="2020"/></label><label>Довжина, мм<input placeholder="3120"/></label><label>Ширина, мм<input placeholder="1870"/></label><label>Висота, мм<input placeholder="1930"/></label></div><div className="vehicle-photo-grid"><UploadPair label="Передній правий кут"/><UploadPair label="Задній правий кут"/><UploadPair label="Кузов усередині"/><UploadPair label="Селфі водія"/></div></section>
-    <div className="driver-form-actions"><a href={portalPath("/driver/settings")}>Скасувати</a><button className="customer-primary">Зберегти анкету</button></div>
-  </form></DriverLayout>;
+  const notify = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 2600); };
+  return <DriverLayout view="profile" title="Профіль водія" toast={toast} profile={profile}><a className="back-link" href={portalPath("/driver/settings")}><VIcon name="arrow"/>До налаштувань</a><DriverProfileForm notify={notify}/></DriverLayout>;
+}
+
+const OUTDATED_COLOR = "#85898f";
+
+function booleanLike(value: unknown) {
+  if (typeof value === "boolean") return value;
+  if (typeof value === "number") return value === 1;
+  if (typeof value === "string") {
+    const v = value.trim().toLowerCase();
+    if (v === "true" || v === "1") return true;
+    if (v === "false" || v === "0") return false;
+  }
+  return null;
+}
+
+// Дата замовлення минула — те саме правило, що в застосунку (mobile-app OrderCard isOrderDateOutdated):
+// «якнайшвидше» не застаріває; ознака сервера має пріоритет; інакше замовлення застаріває
+// з початку наступного дня після останньої дати вікна.
+export function isDriverOrderDateOutdated(order: DriverAvailableOrder, now = new Date()) {
+  if (String(order.timingOption || "").trim().toUpperCase() === "ASAP") return false;
+  if (booleanLike(order.isDateOutdated) === true) return true;
+  const staleDays = Number(order.staleDays);
+  if (Number.isFinite(staleDays) && staleDays > 0) return true;
+  if (order.staleSince) {
+    const since = new Date(order.staleSince);
+    if (Number.isFinite(since.getTime()) && now >= since) return true;
+  }
+  const ref = order.unloadTo || order.freeDateUntil || order.loadTo || order.loadFrom;
+  if (!ref) return false;
+  const base = new Date(ref);
+  if (!Number.isFinite(base.getTime())) return false;
+  const staleAt = new Date(base);
+  staleAt.setHours(0, 0, 0, 0);
+  staleAt.setDate(staleAt.getDate() + 1);
+  return now >= staleAt;
+}
+
+function driverSettingsRating(profile?: { driverRating?: number; driverRatingCount?: number; driverCompletedOrders?: number } | null) {
+  const rating = realRating(profile?.driverRating, profile?.driverRatingCount);
+  const trips = profile?.driverCompletedOrders || 0;
+  if (rating == null) return "Новий водій · ще немає оцінок";
+  return `★ ${formatRating(rating)} · ${trips} ${pluralUk(trips, "поїздка", "поїздки", "поїздок")}`;
 }
 
 function DriverAvailableOrderCard({ order }: { order: DriverAvailableOrder }) {
   const local = isDriverLocalOrder(order);
-  const rating = driverNumber(order.customer?.rating);
+  const rating = realRating(order.customer?.rating, order.customer?.ratingCount);
   const completed = order.customer?.completedOrders ?? order.customer?.customerCompletedOrders ?? order.responseCount ?? 0;
   const pickup = driverRoutePoint(order.pickupLat, order.pickupLon, driverLocation(order.pickupCity, order.pickupAddress, order.pickupLocation));
   const dropoff = driverRoutePoint(order.dropoffLat, order.dropoffLon, driverLocation(order.dropoffCity, order.dropoffAddress, order.dropoffLocation));
-  return <a className={`customer-card map-order-card ${local ? "local-order" : "long-order"}`} href={portalPath(`/driver/orders/${order.id}`)}>
-    <GoogleRoutePreview pickup={pickup} dropoff={dropoff} typeLabel={driverOrderTypeLabel(order)} local={local}/>
+  const outdated = isDriverOrderDateOutdated(order);
+  return <a className={`customer-card map-order-card ${local ? "local-order" : "long-order"}${outdated ? " outdated-order" : ""}`} href={portalPath(`/driver/orders/${order.id}`)}>
+    <GoogleRoutePreview pickup={pickup} dropoff={dropoff} typeLabel={outdated ? "Дата минула" : driverOrderTypeLabel(order)} local={local} {...(outdated ? { pickupColor: OUTDATED_COLOR, dropoffColor: OUTDATED_COLOR } : {})}/>
     <div className="map-order-body">
       <div>
         <small>Замовлення № {order.orderNumber || order.id}</small>
@@ -444,8 +486,7 @@ function DriverAvailableOrderCard({ order }: { order: DriverAvailableOrder }) {
       </div>
       <div className="customer-rating">
         <small>Замовник</small>
-        <strong>★ {rating != null ? rating.toFixed(1) : "5.0"}</strong>
-        <span>✓ {completed}</span>
+        {rating != null ? <><strong>★ {formatRating(rating)}</strong><span>✓ {completed}</span></> : <strong>Новий замовник</strong>}
       </div>
     </div>
   </a>;
@@ -554,7 +595,58 @@ function FilterPanel({ search }: { search: string }) {
     }
   }
 
-  return <aside className="customer-card map-side-panel"><div className="panel-title"><div><h2>Фільтр пошуку</h2><p>Оберіть дату, напрямок і радіус</p></div><a href={portalPath("/driver/map")} aria-label="Закрити">×</a></div><form key={search} className="filter-form" action={portalPath("/driver/map")} method="get"><fieldset><legend>Дата завантаження</legend><div className="two-fields"><label>З<input type="date" name="dateFrom" defaultValue={params.get("dateFrom") || params.get("date") || ""}/></label><label>По<input type="date" name="dateTo" defaultValue={params.get("dateTo") || params.get("date") || ""}/></label></div></fieldset><label>Місце завантаження<input name="pickupCity" defaultValue={params.get("pickupCity") || params.get("city") || ""} placeholder="Наприклад, Одеса"/></label><label>Місце розвантаження<input name="dropoffCity" defaultValue={params.get("dropoffCity") || ""} placeholder="Будь-яке місце"/></label>{params.get("lat") && <input type="hidden" name="lat" value={params.get("lat") || ""} readOnly/>} {params.get("lon") && <input type="hidden" name="lon" value={params.get("lon") || ""} readOnly/>} {params.get("dropoffLat") && <input type="hidden" name="dropoffLat" value={params.get("dropoffLat") || ""} readOnly/>} {params.get("dropoffLon") && <input type="hidden" name="dropoffLon" value={params.get("dropoffLon") || ""} readOnly/>} {params.get("dropoffRadius") && <input type="hidden" name="dropoffRadius" value={params.get("dropoffRadius") || ""} readOnly/>}<fieldset><legend>Радіус пошуку, км</legend><input type="hidden" name="radius" value={radius} readOnly/><div className="radius-control"><button type="button" onClick={() => setRadius(Math.max(5, radius - 5))}>−</button><strong>{radius}</strong><button type="button" onClick={() => setRadius(Math.min(100, radius + 5))}>+</button></div></fieldset><div className="filter-actions"><a className="secondary" href={portalPath("/driver/map")}>Очистити</a><button className="primary" type="submit">Пошук</button></div><button className="save-search" type="button" onClick={saveCurrentSearch} disabled={savingSearch}>{savingSearch ? "Зберігаємо..." : "Зберегти пошук"}</button>{saveMessage && <p className="saved-search-message">{saveMessage}</p>}<a className="saved-search-link" href={portalPath("/driver/map/saved-searches")}><span><strong>Збережені критерії пошуку</strong><small>{savedCount == null ? "Ваші збережені фільтри" : `${savedCount} критеріїв`}</small></span>{savedCount != null && <b>{savedCount}</b>}<VIcon name="chevron"/></a></form></aside>;
+  const hasActiveFilters = ["dateFrom", "dateTo", "date", "pickupCity", "city", "dropoffCity"].some((key) => Boolean(params.get(key))) || radius !== 30;
+  const hidden = (name: string) => params.get(name) ? <input type="hidden" name={name} value={params.get(name) || ""} readOnly/> : null;
+
+  // Як фільтр у застосунку: зелена шапка, кольорові секції, радіус зі швидким вибором,
+  // одна головна кнопка внизу.
+  return <aside className="customer-card map-side-panel driver-filter">
+    <div className="driver-filter-head">
+      <h2>Фільтр</h2>
+      <div>
+        {hasActiveFilters
+          ? <a className="driver-filter-clear" href={portalPath("/driver/map")}><VIcon name="refresh" size={15}/>Очистити</a>
+          : <span className="driver-filter-clear idle" aria-disabled="true"><VIcon name="refresh" size={15}/>Очистити</span>}
+        <a className="driver-filter-close" href={portalPath("/driver/map")} aria-label="Закрити фільтр"><VIcon name="x" size={20}/></a>
+      </div>
+    </div>
+    <form key={search} className="filter-form driver-filter-form" action={portalPath("/driver/map")} method="get">
+      <div className="driver-filter-body">
+        <fieldset>
+          <div className="driver-filter-label"><span className="tone-blue"><VIcon name="clock" size={15}/></span>Дата завантаження</div>
+          <div className="two-fields"><label>З<input type="date" name="dateFrom" defaultValue={params.get("dateFrom") || params.get("date") || ""}/></label><label>По<input type="date" name="dateTo" defaultValue={params.get("dateTo") || params.get("date") || ""}/></label></div>
+        </fieldset>
+        <fieldset>
+          <div className="driver-filter-label"><span className="tone-green"><VIcon name="route" size={15}/></span>Маршрут</div>
+          <label className="driver-filter-point from"><span className="visually-hidden">Місце завантаження</span><input name="pickupCity" defaultValue={params.get("pickupCity") || params.get("city") || ""} placeholder="Місце завантаження"/></label>
+          <label className="driver-filter-point to"><span className="visually-hidden">Місце розвантаження</span><input name="dropoffCity" defaultValue={params.get("dropoffCity") || ""} placeholder="Місце розвантаження (будь-яке)"/></label>
+        </fieldset>
+        {hidden("lat")}{hidden("lon")}{hidden("dropoffLat")}{hidden("dropoffLon")}{hidden("dropoffRadius")}
+        <fieldset>
+          <div className="driver-filter-label"><span className="tone-orange"><VIcon name="map" size={15}/></span>Радіус пошуку <small>навколо обраних місць</small></div>
+          <input type="hidden" name="radius" value={radius} readOnly/>
+          <div className="driver-radius">
+            <button type="button" onClick={() => setRadius(Math.max(5, radius - 5))} aria-label="Зменшити радіус на 5 км">−</button>
+            <strong>{radius} <span>км</span></strong>
+            <button type="button" onClick={() => setRadius(Math.min(100, radius + 5))} aria-label="Збільшити радіус на 5 км">+</button>
+          </div>
+          <div className="driver-radius-presets">
+            {[10, 30, 50, 100].map((km) => <button type="button" key={km} className={radius === km ? "active" : ""} aria-pressed={radius === km} onClick={() => setRadius(km)}>{km} км</button>)}
+          </div>
+        </fieldset>
+        <div className="driver-saved-card">
+          <a className="driver-saved-link" href={portalPath("/driver/map/saved-searches")}>
+            <span className="driver-saved-icon">♥</span>
+            <span><strong>Збережені пошуки</strong><small>{savedCount == null ? "Сповіщення про нові замовлення" : `${savedCount} · сповіщення про нові замовлення`}</small></span>
+            <VIcon name="chevron"/>
+          </a>
+          <button className="driver-save-search" type="button" onClick={saveCurrentSearch} disabled={savingSearch}><span className="driver-saved-icon dashed">＋</span>{savingSearch ? "Зберігаємо..." : "Зберегти цей пошук"}</button>
+          {saveMessage && <p className="saved-search-message">{saveMessage}</p>}
+        </div>
+      </div>
+      <div className="driver-filter-foot"><button className="customer-primary" type="submit">Показати замовлення</button></div>
+    </form>
+  </aside>;
 }
 
 function SavedSearches() {
@@ -602,7 +694,7 @@ function SavedSearches() {
     }
   }
 
-  return <aside className="customer-card map-side-panel"><div className="panel-title"><div><h2>Збережені критерії пошуку</h2><p>Швидко застосовуйте готові фільтри</p></div><a href={portalPath("/driver/map")} aria-label="Закрити">×</a></div><div className="saved-search-list">{loading && <div className="customer-live-state">Завантаження критеріїв...</div>}{error && <div className="customer-live-state error">{error}</div>}{!loading && !error && items.map((item) => <article key={item.id}><h3>{item.pickupCity}{item.dropoffCity ? ` → ${item.dropoffCity}` : " → будь-яке місце"}</h3><p>Радіус: {item.radius || 30} км</p><div><a href={portalPath(savedSearchHref(item))}>Застосувати</a><button type="button" onClick={() => deleteSavedSearch(item)}>Видалити</button></div></article>)}{!loading && !error && items.length === 0 && <div className="customer-empty compact"><h3>Збережених пошуків немає</h3><p>Створіть новий критерій у фільтрі мапи.</p></div>}</div></aside>;
+  return <aside className="customer-card map-side-panel"><div className="panel-title"><div><h2>Збережені критерії пошуку</h2><p>Швидко застосовуйте готові фільтри</p></div><a href={portalPath("/driver/map")} aria-label="Закрити">×</a></div><div className="saved-search-list">{loading && <div className="customer-live-state">Завантаження критеріїв...</div>}{error && <div className="customer-live-state error">{error}</div>}{!loading && !error && items.map((item) => <article key={item.id}><h3>{item.pickupCity}{item.dropoffCity ? ` → ${item.dropoffCity}` : " → будь-яке місце"}</h3><p>Радіус: {item.radius || 30} км</p><div><a href={portalPath(savedSearchHref(item))}>Застосувати</a><button type="button" onClick={() => deleteSavedSearch(item)}>Видалити</button></div></article>)}{!loading && !error && items.length === 0 && <div className="customer-empty compact"><h3>Збережених пошуків немає</h3><p>Налаштуйте фільтр і натисніть «Зберегти цей пошук», щоб отримувати сповіщення про нові замовлення.</p><a className="customer-primary empty-state-action" href={portalPath("/driver/map/filter")}>Відкрити фільтр</a></div>}</div></aside>;
 }
 
 function DriverMap({ mode, profile }: { mode: "map" | "filter" | "saved"; profile: DriverUserProfile | null }) {
@@ -653,20 +745,20 @@ function DriverMap({ mode, profile }: { mode: "map" | "filter" | "saved"; profil
       title: `Замовлення № ${order.orderNumber || order.id} · ${driverRoute(order)}`,
       price: driverPriceText(order),
       markerLabel: driverShortPrice(order),
-      markerColor: local ? "#16a34a" : "#EA580C",
+      markerColor: isDriverOrderDateOutdated(order) ? OUTDATED_COLOR : local ? "#16a34a" : "#EA580C",
       href: portalPath(`/driver/orders/${order.id}`),
       lat,
       lon,
     }];
   });
 
-  return <DriverLayout view={mode} title="Мапа замовлень" profile={profile}>
-    <div className="driver-map-toolbar"><div><h2>Пошук замовлень</h2><p>{driverFilterSummary(search)}</p></div><div><a className={mode === "saved" ? "active" : ""} href={portalPath("/driver/map/saved-searches")}>Збережені пошуки</a><a className="customer-primary" href={portalPath(`/driver/map/filter${search}`)}>Фільтр</a></div></div>
+  return <DriverLayout view={mode} title="Пошук замовлень" profile={profile}>
+    <div className="driver-map-toolbar"><div><p>{driverFilterSummary(search)}</p></div><div><a className={mode === "saved" ? "active" : ""} href={portalPath("/driver/map/saved-searches")}>Збережені пошуки</a><a className="customer-primary" href={portalPath(`/driver/map/filter${search}`)}>Фільтр</a></div></div>
     <div className="driver-map-layout">
       <GoogleOrdersMap orders={mapOrders} className="driver-map-canvas"/>
       {mode === "filter" ? <FilterPanel key={search} search={search}/> : mode === "saved" ? <SavedSearches/> : <aside className="map-results">
         <div className="map-results-head"><strong>Знайдено {orders.length} {ordersWord(orders.length)}</strong><span>{mapOrders.length} на мапі</span></div>
-        <div className="driver-map-legend"><span><i className="local"/>Місцеві</span><span><i className="long"/>Далекі</span><span><i className="me"/>Моє місце</span></div>
+        <div className="driver-map-legend"><span><i className="local"/>Місцеві</span><span><i className="long"/>Далекі</span><span><i className="outdated"/>Дата минула</span><span><i className="me"/>Моє місце</span></div>
         {loading && <div className="customer-card customer-live-state">Завантаження замовлень...</div>}
         {error && <div className="customer-card customer-live-state error">{error}</div>}
         {!loading && !error && orders.length === 0 && <div className="customer-card customer-empty compact"><h3>Вільних замовлень немає</h3><p>Коли замовники створять перевезення, вони з’являться тут і на мапі.</p></div>}
@@ -716,7 +808,7 @@ function DriverOrders({ profile }: { profile: DriverUserProfile | null }) {
   const history = orders.filter((order) => driverOrderTab(order) === "history");
   const cards = tab === "history" ? history : tab === "confirm" ? confirm : work;
 
-  return <DriverLayout view="orders" title="Мої замовлення" profile={profile}><div className="customer-page-intro"><div><h2>Мої замовлення</h2></div></div><div className="driver-order-tabs"><button className={tab === "work" ? "active" : ""} onClick={() => setTab("work")}>В роботі <span>{work.length}</span></button><button className={tab === "confirm" ? "active" : ""} onClick={() => setTab("confirm")}>На підтвердженні <span>{confirm.length}</span></button><button className={tab === "history" ? "active" : ""} onClick={() => setTab("history")}>Історія <span>{history.length}</span></button></div>{loading && <div className="customer-card customer-live-state">Завантаження ваших замовлень...</div>}{error && <div className="customer-card customer-live-state error">{error}</div>}{!loading && !error && cards.length === 0 && <div className="customer-card customer-empty compact"><h3>У цьому розділі поки порожньо</h3><p>Тут з’являться замовлення, де ви водій або вже надіслали пропозицію.</p></div>}{!loading && !error && cards.length > 0 && <div className="driver-job-grid">{cards.map((order) => <article className="customer-card driver-job-card" key={order.id}><div className="driver-job-head"><span>№ {order.orderNumber || order.id}</span><strong>{driverStatusLabel(order)}</strong></div><h3>{driverRoute(order)}</h3><p><b>Місце завантаження:</b> {compactDriverOrderAddress(order, "pickup")}</p><p><b>Адреса розвантаження:</b> {compactDriverOrderAddress(order, "dropoff")}</p><div className="route-buttons"><a href={driverMapPointUrl(order, "pickup")} target="_blank" rel="noreferrer"><VIcon name="pin" size={18}/>Відкрити завантаження</a><a href={driverMapPointUrl(order, "dropoff")} target="_blank" rel="noreferrer"><VIcon name="pin" size={18}/>Відкрити розвантаження</a></div><dl><div><dt>Дата завантаження</dt><dd>{driverSchedule(order)}</dd></div><div><dt>Ціна</dt><dd>{driverPriceText(order)}</dd></div></dl><a className="driver-order-open" href={portalPath(`/driver/orders/${order.id}`)}>Відкрити замовлення <VIcon name="chevron" size={18}/></a></article>)}</div>}</DriverLayout>;
+  return <DriverLayout view="orders" title="Мої замовлення" profile={profile}><div className="driver-order-tabs"><button className={tab === "work" ? "active" : ""} onClick={() => setTab("work")}>В роботі <span>{work.length}</span></button><button className={tab === "confirm" ? "active" : ""} onClick={() => setTab("confirm")}>На підтвердженні <span>{confirm.length}</span></button><button className={tab === "history" ? "active" : ""} onClick={() => setTab("history")}>Історія <span>{history.length}</span></button></div>{loading && <div className="customer-card customer-live-state">Завантаження ваших замовлень...</div>}{error && <div className="customer-card customer-live-state error">{error}</div>}{!loading && !error && cards.length === 0 && <EmptyState icon={tab === "history" ? "check" : "case"} title={tab === "work" ? "Немає замовлень у роботі" : tab === "confirm" ? "Немає відгуків" : "Історія порожня"} text={tab === "work" ? "Знайдіть замовлення на мапі й відгукніться на нього." : tab === "confirm" ? "Тут будуть замовлення, на які ви відгукнулися, поки замовник не підтвердить." : "Тут будуть виконані та скасовані замовлення."} action={tab === "history" ? undefined : { label: "Шукати замовлення", href: portalPath("/driver/map") }}/>}{!loading && !error && cards.length > 0 && <div className="driver-job-grid">{cards.map((order) => <article className="customer-card driver-job-card" key={order.id}><div className="driver-job-head"><span>№ {order.orderNumber || order.id}</span><strong>{driverStatusLabel(order)}</strong></div><h3>{driverRoute(order)}</h3><p><b>Місце завантаження:</b> {compactDriverOrderAddress(order, "pickup")}</p><p><b>Адреса розвантаження:</b> {compactDriverOrderAddress(order, "dropoff")}</p><div className="route-buttons"><a href={driverMapPointUrl(order, "pickup")} target="_blank" rel="noreferrer"><VIcon name="pin" size={18}/>Відкрити завантаження</a><a href={driverMapPointUrl(order, "dropoff")} target="_blank" rel="noreferrer"><VIcon name="pin" size={18}/>Відкрити розвантаження</a></div><dl><div><dt>Дата завантаження</dt><dd>{driverSchedule(order)}</dd></div><div><dt>Ціна</dt><dd>{driverPriceText(order)}</dd></div></dl><a className="driver-order-open" href={portalPath(`/driver/orders/${order.id}`)}>Відкрити замовлення <VIcon name="chevron" size={18}/></a></article>)}</div>}</DriverLayout>;
 }
 
 export default function DriverPortal({ view }: { view: DriverView }) {

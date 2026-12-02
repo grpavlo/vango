@@ -9,7 +9,10 @@ export default function ListItem({
   children,
   icon,
   style,
+  danger = false,
+  divider = true,
 }) {
+  const tint = danger ? colors.danger : colors.text;
   return (
     <Pressable
       onPress={onPress}
@@ -20,14 +23,14 @@ export default function ListItem({
       ]}
     >
       {icon && (
-        <Ionicons name={icon} size={24} color={colors.text} style={styles.icon} />
+        <Ionicons name={icon} size={24} color={tint} style={styles.icon} />
       )}
-      <Text style={styles.title}>{title}</Text>
+      <Text style={[styles.title, danger && { color: tint, fontWeight: '600' }]}>{title}</Text>
       <View style={styles.content}>{children}</View>
       {onPress && (
-        <Ionicons name="chevron-forward" size={20} color={colors.textSecondary} />
+        <Ionicons name="chevron-forward" size={20} color={danger ? tint : colors.textSecondary} />
       )}
-      <View style={styles.divider} />
+      {divider && <View style={styles.divider} />}
     </Pressable>
   );
 }

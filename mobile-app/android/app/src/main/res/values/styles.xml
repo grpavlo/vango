@@ -2,9 +2,24 @@
   <style name="AppTheme" parent="Theme.EdgeToEdge">
     <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
     <item name="colorPrimary">@color/colorPrimary</item>
+    <item name="colorAccent">@color/colorAccent</item>
+    <item name="android:colorAccent">@color/colorAccent</item>
+    <item name="alertDialogTheme">@style/AppAlertDialogTheme</item>
+    <item name="android:alertDialogTheme">@style/AppAlertDialogTheme</item>
+    <item name="android:datePickerDialogTheme">@style/AppPickerDialogTheme</item>
+    <item name="android:timePickerDialogTheme">@style/AppPickerDialogTheme</item>
     <item name="android:statusBarColor">#ffffff</item>
   </style>
   <style name="Theme.App.SplashScreen" parent="AppTheme">
     <item name="android:windowBackground">@drawable/ic_launcher_background</item>
+  </style>
+  <!-- Системні вікна, календар і годинник у фірмовому зеленому замість бірюзового за замовчуванням. -->
+  <style name="AppAlertDialogTheme" parent="Theme.AppCompat.Light.Dialog.Alert">
+    <item name="colorAccent">@color/colorAccent</item>
+    <item name="android:colorAccent">@color/colorAccent</item>
+  </style>
+  <style name="AppPickerDialogTheme" parent="Theme.AppCompat.Light.Dialog">
+    <item name="colorAccent">@color/colorAccent</item>
+    <item name="android:colorAccent">@color/colorAccent</item>
   </style>
 </resources>

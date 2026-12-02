@@ -24,6 +24,8 @@ export default function NotificationBell({ style, iconColor = colors.gray900 }) 
       onPress={openCenter}
       style={({ pressed }) => [styles.bellButton, pressed && styles.pressed, style]}
       hitSlop={10}
+      accessibilityRole="button"
+      accessibilityLabel={unreadCount > 0 ? 'Сповіщення, є непрочитані' : 'Сповіщення'}
     >
       <Ionicons name="notifications-outline" size={24} color={iconColor} />
       {unreadCount > 0 && <View style={styles.unreadDot} />}

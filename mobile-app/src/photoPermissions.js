@@ -1,5 +1,6 @@
 import { Alert, Linking } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { confirmDialog } from './components/ConfirmDialog';
 
 export async function ensurePhotoPermission(source) {
   const isCamera = source === 'camera';
@@ -13,20 +14,19 @@ export async function ensurePhotoPermission(source) {
 
   const resource = isCamera ? 'камери' : 'фотобібліотеки';
   const retryHint = permission.canAskAgain
-    ? 'Спробуйте ще раз і дозвольте доступ або відкрийте налаштування VanGo.'
-    : 'Дозвольте доступ у налаштуваннях VanGo, поверніться до застосунку й натисніть «Фото» або «Галерея» ще раз.';
-  Alert.alert(`Доступ до ${resource}`, `Щоб додати фото, потрібен доступ до ${resource}. ${retryHint}`, [
-    { text: 'Скасувати', style: 'cancel' },
-    {
-      text: 'Відкрити налаштування',
-      onPress: async () => {
-        try {
-          await Linking.openSettings();
-        } catch {
-          Alert.alert('Не вдалося відкрити налаштування', 'Відкрийте налаштування пристрою та знайдіть VanGo, щоб змінити доступ.');
-        }
-      },
-    },
-  ]);
+    ? 'Спробуйте ще раз або змініть доступ у налаштуваннях.'
+    : 'Змініть доступ у налаштуваннях і поверніться до застосунку.';
+  const openSettings = await confirmDialog({
+    title: `Немає доступу до ${resource}`,
+    message: `Щоб додати фото, дозвольте VanGo доступ до ${resource}. ${retryHint}`,
+    confirmLabel: 'Відкрити налаштування',
+  });
+  if (openSettings) {
+    try {
+      await Linking.openSettings();
+    } catch {
+      Alert.alert('Не вдалося відкрити налаштування', 'Відкрийте налаштування пристрою та знайдіть VanGo, щоб змінити доступ.');
+    }
+  }
   return false;
 }

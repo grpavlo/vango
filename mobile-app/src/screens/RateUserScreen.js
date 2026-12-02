@@ -1,15 +1,18 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, StyleSheet, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, TextInput, StyleSheet, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { apiFetch } from '../api';
 import { useAuth } from '../AuthContext';
 import Screen from '../components/Screen';
 import AppButton from '../components/AppButton';
 import { colors } from '../components/Colors';
+import { infoDialog } from '../components/ConfirmDialog';
+import { loadErrorMessage } from '../loadError';
 
 export default function RateUserScreen({ route, navigation }) {
   const { token } = useAuth();
-  const { toUserId, orderId, targetName, targetRole } = route.params || {};
+  const { toUserId, orderId, orderNumber, targetName, targetRole } = route.params || {};
+  const shownNumber = orderNumber || orderId;
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -31,7 +34,7 @@ export default function RateUserScreen({ route, navigation }) {
 
   async function submit() {
     if (!rating) {
-      Alert.alert('Оцінка обовʼязкова', 'Оберіть від 1 до 5 зірок.');
+      infoDialog({ title: 'Оберіть оцінку', message: 'Торкніться від 1 до 5 зірок.' });
       return;
     }
     try {
@@ -41,14 +44,19 @@ export default function RateUserScreen({ route, navigation }) {
         headers: { Authorization: `Bearer ${token}` },
         body: JSON.stringify({ toUserId, orderId, rating, comment })
       });
-      Alert.alert('Дякуємо', 'Оцінку збережено.', [
-        {
-          text: 'OK',
-          onPress: closeScreen,
-        },
-      ]);
+      await infoDialog({
+        title: 'Дякуємо за оцінку!',
+        message: 'Вона допоможе іншим користувачам VanGo.',
+        buttonLabel: 'Готово',
+        tone: 'success',
+      });
+      closeScreen();
     } catch (err) {
-      Alert.alert('Помилка', err?.message || 'Не вдалося зберегти оцінку');
+      infoDialog({
+        title: 'Не вдалося зберегти оцінку',
+        message: loadErrorMessage(err, 'Спробуйте ще раз.'),
+        tone: 'error',
+      });
     } finally {
       setSubmitting(false);
     }
@@ -57,12 +65,12 @@ export default function RateUserScreen({ route, navigation }) {
   return (
     <Screen>
       <View style={styles.container}>
-        <TouchableOpacity style={styles.backButton} onPress={closeScreen}>
+        <TouchableOpacity style={styles.backButton} onPress={closeScreen} accessibilityRole="button" accessibilityLabel="Назад">
           <Ionicons name="arrow-back" size={24} color={colors.gray900} />
         </TouchableOpacity>
         <Text style={styles.title}>{title}</Text>
         <Text style={styles.subtitle}>
-          {targetName ? `${targetName}, замовлення №${orderId}` : `Замовлення №${orderId}`}
+          {targetName ? `${targetName}, замовлення № ${shownNumber}` : `Замовлення № ${shownNumber}`}
         </Text>
 
         <View style={styles.starsRow}>
@@ -71,6 +79,9 @@ export default function RateUserScreen({ route, navigation }) {
               key={value}
               onPress={() => setRating(value)}
               hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: value === rating }}
+              accessibilityLabel={`Оцінка ${value} з 5: ${RATING_LABELS[value - 1]}`}
             >
               <Ionicons
                 name={value <= rating ? 'star' : 'star-outline'}
@@ -80,6 +91,9 @@ export default function RateUserScreen({ route, navigation }) {
             </TouchableOpacity>
           ))}
         </View>
+        <Text style={styles.ratingMeaning}>
+          {rating ? RATING_LABELS[rating - 1] : 'Торкніться зірки, щоб оцінити'}
+        </Text>
 
         <Text style={styles.label}>Коментар</Text>
         <TextInput
@@ -97,12 +111,16 @@ export default function RateUserScreen({ route, navigation }) {
           onPress={submit}
           disabled={submitting || !rating}
         />
+        <AppButton title="Пропустити" variant="text" size="small" onPress={closeScreen} disabled={submitting} />
       </View>
     </Screen>
   );
 }
 
+const RATING_LABELS = ['Погано', 'Так собі', 'Нормально', 'Добре', 'Відмінно'];
+
 const styles = StyleSheet.create({
+  ratingMeaning: { marginTop: 8, textAlign: 'center', fontSize: 15, fontWeight: '600', color: colors.gray700 },
   container: { flex: 1, padding: 16, backgroundColor: colors.background },
   backButton: {
     width: 44,

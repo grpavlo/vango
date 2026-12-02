@@ -5,15 +5,19 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../components/Colors';
 import Screen from '../components/Screen';
 import AppButton from '../components/AppButton';
+import { formatRating } from '../format';
 
 export default function RatingDetailScreen({ route, navigation }) {
   const params = route?.params || {};
   const rating = Number(params.rating);
-  const safeRating = Number.isFinite(rating) && rating > 0 ? rating : 5;
+  // No made-up 5 stars: without a real value the stars row is hidden.
+  const realRating = Number.isFinite(rating) && rating > 0 ? rating : null;
   const orderNumber = params.orderNumber || params.orderId;
   const fromRoleLabel = params.fromRoleLabel || 'Користувач';
-  const fromUserName = params.fromUserName || fromRoleLabel;
+  const fromUserName = String(params.fromUserName || '').trim();
   const deletedAuthor = isDeletedAccount({name: fromUserName});
+  // Gender-neutral and never repeats the role when the name is missing.
+  const authorLine = fromUserName ? `Від: ${fromRoleLabel.toLowerCase()} ${fromUserName}` : `Від: ${fromRoleLabel.toLowerCase()}`;
   const comment = !deletedAuthor && typeof params.comment === 'string' ? params.comment.trim() : '';
 
   function goToOrder() {
@@ -24,7 +28,12 @@ export default function RatingDetailScreen({ route, navigation }) {
   return (
     <Screen>
       <SafeAreaView style={styles.container}>
-        <TouchableOpacity style={styles.backButton} onPress={() => navigation.goBack()}>
+        <TouchableOpacity
+          style={styles.backButton}
+          onPress={() => navigation.goBack()}
+          accessibilityRole="button"
+          accessibilityLabel="Назад"
+        >
           <Ionicons name="arrow-back" size={24} color={colors.gray900} />
         </TouchableOpacity>
 
@@ -33,22 +42,28 @@ export default function RatingDetailScreen({ route, navigation }) {
             <Ionicons name={deletedAuthor ? "ban-outline" : "star"} size={36} color={deletedAuthor ? colors.gray500 : "#F59E0B"} />
           </View>
 
-          <Text style={styles.title}>Оцінка за замовлення №{orderNumber}</Text>
+          <Text style={styles.title}>Оцінка за замовлення № {orderNumber}</Text>
           <Text style={styles.subtitle}>
-            {deletedAuthor ? 'Акаунт видалено' : `${fromRoleLabel} ${fromUserName} залишив оцінку`}
+            {deletedAuthor ? 'Акаунт видалено' : authorLine}
           </Text>
 
-          <View style={styles.ratingRow}>
-            {[1, 2, 3, 4, 5].map((value) => (
-              <Ionicons
-                key={value}
-                name={value <= Math.round(safeRating) ? 'star' : 'star-outline'}
-                size={30}
-                color={value <= Math.round(safeRating) ? '#F59E0B' : '#D1D5DB'}
-              />
-            ))}
-            <Text style={styles.ratingText}>{safeRating.toFixed(1)}</Text>
-          </View>
+          {realRating ? (
+            <View
+              style={styles.ratingRow}
+              accessible
+              accessibilityLabel={`Оцінка ${formatRating(realRating)} з 5`}
+            >
+              {[1, 2, 3, 4, 5].map((value) => (
+                <Ionicons
+                  key={value}
+                  name={value <= Math.round(realRating) ? 'star' : 'star-outline'}
+                  size={30}
+                  color={value <= Math.round(realRating) ? '#F59E0B' : '#D1D5DB'}
+                />
+              ))}
+              <Text style={styles.ratingText}>{formatRating(realRating)}</Text>
+            </View>
+          ) : null}
 
           <View style={styles.commentBox}>
             <Text style={styles.commentLabel}>Коментар</Text>

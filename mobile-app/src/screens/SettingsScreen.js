@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { View, Image, StyleSheet, ScrollView, Alert } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import AppButton from "../components/AppButton";
 import { useAuth } from "../AuthContext";
@@ -14,18 +14,9 @@ import HeaderActions from "../components/HeaderActions";
 import appConfig from "../../app.json";
 import LoadErrorNotice from "../components/LoadErrorNotice";
 import { loadErrorMessage } from "../loadError";
+import { completedOrdersText, formatPhone, formatRating, getCompletedCount, getRealRating } from "../format";
 
 const appVersion = appConfig?.expo?.version;
-
-function CargoBoxesIcon({ color = colors.primary500 }) {
-  return (
-    <View style={styles.cargoIconWrap}>
-      <Ionicons name="cube" size={17} color={color} style={styles.cargoIconBackLeft} />
-      <Ionicons name="cube" size={17} color={color} style={styles.cargoIconBackRight} />
-      <Ionicons name="cube" size={21} color={color} style={styles.cargoIconFront} />
-    </View>
-  );
-}
 
 export default function SettingsScreen({ navigation }) {
   const { logout, role, selectRole, token } = useAuth();
@@ -129,24 +120,13 @@ export default function SettingsScreen({ navigation }) {
     || user?.name?.split(/\s+/)[0]
     || user?.name;
   const groupName = user?.group?.name || user?.groupName || "";
-  const roleRatingValue =
-    role === "CUSTOMER"
-      ? user?.customerRating
-      : user?.driverRating;
-  const parsedRoleRating = Number(roleRatingValue);
-  const roleRating =
-    Number.isFinite(parsedRoleRating) && parsedRoleRating > 0
-      ? parsedRoleRating
-      : 5;
-  const roleCompletedOrdersValue =
-    role === "CUSTOMER"
-      ? user?.customerCompletedOrders
-      : user?.driverCompletedOrders;
-  const parsedRoleCompletedOrders = Number(roleCompletedOrdersValue);
-  const roleCompletedOrders =
-    Number.isFinite(parsedRoleCompletedOrders) && parsedRoleCompletedOrders >= 0
-      ? Math.floor(parsedRoleCompletedOrders)
-      : 0;
+  const roleRating = getRealRating(
+    role === "CUSTOMER" ? user?.customerRating : user?.driverRating,
+    role === "CUSTOMER" ? user?.customerRatingCount : user?.driverRatingCount
+  );
+  const roleCompletedOrders = getCompletedCount(
+    role === "CUSTOMER" ? user?.customerCompletedOrders : user?.driverCompletedOrders
+  );
 
   const avatarPhotoUri = user?.selfiePhoto
     ? (user.selfiePhoto.startsWith("http") ? user.selfiePhoto : `${HOST_URL}${user.selfiePhoto}`)
@@ -194,20 +174,29 @@ export default function SettingsScreen({ navigation }) {
             </View>
             <View style={styles.nameRow}>
               <AppText style={styles.name}>{displayName}</AppText>
-              <View style={styles.ratingRow}>
-                <Ionicons name="star" size={16} color="#F59E0B" />
-                <AppText style={styles.ratingText}>{roleRating.toFixed(1)}</AppText>
-              </View>
-              <View style={styles.completedRow}>
-                <Ionicons name="checkmark-circle" size={16} color={colors.green} />
-                <AppText style={styles.completedText}>{roleCompletedOrders}</AppText>
-              </View>
+              {roleRating ? (
+                <View
+                  style={styles.ratingRow}
+                  accessible
+                  accessibilityLabel={`Рейтинг ${formatRating(roleRating)} з 5, ${completedOrdersText(roleCompletedOrders, role)}`}
+                >
+                  <Ionicons name="star" size={16} color="#F59E0B" />
+                  <AppText style={styles.ratingText}>{formatRating(roleRating)}</AppText>
+                  <AppText style={styles.completedText}>
+                    {" "}· {completedOrdersText(roleCompletedOrders, role)}
+                  </AppText>
+                </View>
+              ) : (
+                <AppText style={styles.newUserText}>
+                  {role === "CUSTOMER" ? "Новий замовник" : "Новий водій"} · ще немає оцінок
+                </AppText>
+              )}
             </View>
             <View style={styles.profileMeta}>
               {groupName ? (
                 <AppText style={styles.groupName}>{groupName}</AppText>
               ) : null}
-              <AppText style={styles.phone}>{user.phone}</AppText>
+              <AppText style={styles.phone}>{formatPhone(user.phone)}</AppText>
               {/* {user.email && (
                 <AppText style={styles.email}>{user.email}</AppText>
               )} */}
@@ -217,6 +206,7 @@ export default function SettingsScreen({ navigation }) {
                 title="Редагувати профіль водія"
                 onPress={() => navigation.navigate("ProfileScreen", { user })}
                 icon="pencil"
+                divider={false}
               />
             )}
             {(role === "CUSTOMER" || !role) && (
@@ -224,6 +214,7 @@ export default function SettingsScreen({ navigation }) {
                 title={role === "CUSTOMER" ? "Редагувати профіль" : "Профіль замовника"}
                 onPress={() => navigation.navigate("CustomerProfileScreen", { user })}
                 icon="pencil"
+                divider={!role}
               />
             )}
             {!role && (
@@ -231,62 +222,57 @@ export default function SettingsScreen({ navigation }) {
                 title="Профіль водія"
                 onPress={() => navigation.navigate("ProfileScreen", { user })}
                 icon="car"
+                divider={false}
               />
             )}
-           
-              {/* <ListItem
-                title="Аналітика"
-                onPress={() => navigation.navigate("Analytics")}
-                icon="stats-chart"
-              /> */}
-            
-            <View style={styles.roleCard}>
-              <View style={styles.badge}>
-                <Ionicons name="person" size={20} color="#fff" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <AppText style={styles.roleTitle}>
-                  {role === "CUSTOMER" ? "Замовник" : "Водій"}
-                </AppText>
-                <AppText style={styles.roleSub}>
-                  {role === "CUSTOMER"
-                    ? "Створюйте та керуйте своїми замовленнями."
-                    : "Приймайте та виконуйте замовлення."}
-                </AppText>
-              </View>
-              <View style={styles.badgeRight}>
-                {role === "CUSTOMER" ? (
-                  <CargoBoxesIcon />
-                ) : (
-                  <Ionicons name="bus" size={20} color={colors.primary500} />
-                )}
-              </View>
-            </View>
-
-            <RoleSwitch
-              value={role}
-              onChange={handleChange}
-              style={styles.profileSwitch}
-            />
-
-            <AppButton
-              title="Вийти"
-              onPress={logout}
-              style={styles.logoutButton}
-            />
           </View>
         )
       )}
 
-      {/* <View style={styles.list}>
-        <ListItem title="Профіль користувача" onPress={() => {}} icon="person" />
-        <ListItem title="Мова" onPress={() => {}} icon="globe" />
-        <ListItem title="Роль" icon="swap-horizontal">
-          <RoleSwitch value={role} onChange={handleChange} />
-        </ListItem>
-      </View> */}
-      <ListItem title="Видалити акаунт" icon="trash-outline"
-        onPress={() => navigation.navigate('DeleteAccount')} />
+      {!loadingProfile && user && (
+        <View style={styles.roleCard}>
+          <View style={styles.roleHeader}>
+            <View style={styles.roleHeaderIcon}>
+              <Ionicons name="swap-horizontal" size={18} color={colors.primary} />
+            </View>
+            <AppText style={styles.roleLabel} accessibilityRole="header">Режим застосунку</AppText>
+          </View>
+          <RoleSwitch
+            value={role}
+            onChange={handleChange}
+            style={styles.profileSwitch}
+          />
+          <View style={styles.roleInfo}>
+            {role === "CUSTOMER" ? (
+              <Ionicons name="cube-outline" size={22} color={colors.primary} />
+            ) : (
+              <MaterialCommunityIcons name="truck-outline" size={24} color={colors.primary} />
+            )}
+            <View style={{ flex: 1 }}>
+              <AppText style={styles.roleInfoTitle}>
+                {role === "CUSTOMER" ? "Ви замовник" : "Ви водій"}
+              </AppText>
+              <AppText style={styles.roleSub}>
+                {role === "CUSTOMER"
+                  ? "Створюйте замовлення й обирайте водіїв."
+                  : "Знаходьте замовлення на мапі й виконуйте їх."}
+              </AppText>
+            </View>
+          </View>
+        </View>
+      )}
+
+      {!loadingProfile && user && (
+        <View style={styles.logoutCard}>
+          <ListItem title="Вийти з акаунта" icon="log-out-outline" onPress={logout} divider={false} />
+        </View>
+      )}
+
+      <View style={styles.dangerZone}>
+        <ListItem title="Видалити акаунт" icon="trash-outline" danger divider={false}
+          onPress={() => navigation.navigate('DeleteAccount')} />
+        <AppText style={styles.dangerHint}>Профіль і дані буде видалено назавжди</AppText>
+      </View>
       {appVersion ? (
         <AppText style={styles.versionText}>v{appVersion}</AppText>
       ) : null}
@@ -300,14 +286,17 @@ const styles = StyleSheet.create({
     backgroundColor: colors.gray100,
   },
   content: {
-    padding: 24,
+    padding: 16,
+    paddingBottom: 24,
   },
   profileCard: {
     backgroundColor: colors.surface,
     borderRadius: 16,
-    padding: 24,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 4,
     alignItems: "center",
-    marginBottom: 24,
+    marginBottom: 12,
     shadowColor: "#000",
     shadowOpacity: 0.05,
     shadowRadius: 4,
@@ -321,7 +310,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#4B5563",
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 16,
+    marginBottom: 10,
     overflow: "hidden",
   },
   avatarImage: {
@@ -355,30 +344,27 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "700",
   },
-  completedRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginLeft: 8,
-  },
   completedText: {
-    marginLeft: 3,
-    color: colors.green,
-    fontSize: 16,
-    fontWeight: "700",
+    color: colors.gray600,
+    fontSize: 15,
+    fontWeight: "500",
+  },
+  newUserText: {
+    marginLeft: 8,
+    color: colors.gray600,
+    fontSize: 15,
   },
   profileMeta: {
     alignItems: "center",
-    marginBottom: 16,
+    marginBottom: 4,
   },
   groupName: {
     color: colors.gray500,
-    marginTop: 4,
-    textAlign: "center",
+    marginTop: 2,
   },
   phone: {
     color: colors.gray500,
-    marginTop: 4,
-    textAlign: "center",
+    marginTop: 2,
   },
   email: {
     color: colors.gray500,
@@ -386,62 +372,48 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   roleCard: {
-    backgroundColor: colors.primary100,
-    borderRadius: 12,
-    flexDirection: "row",
-    alignItems: "center",
+    backgroundColor: colors.surface,
+    borderRadius: 16,
     padding: 16,
-    width: "100%",
-    marginBottom: 16,
+    marginBottom: 4,
+    shadowColor: "#000",
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
   },
-  badge: {
+  roleHeader: { flexDirection: "row", alignItems: "center", marginBottom: 10 },
+  roleHeaderIcon: {
     width: 32,
     height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.primary500,
+    borderRadius: 10,
+    backgroundColor: colors.primary100,
     alignItems: "center",
     justifyContent: "center",
     marginRight: 12,
   },
-  badgeRight: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+  roleLabel: {
+    fontSize: 17,
+    fontWeight: "800",
+    color: colors.text,
+  },
+  roleInfo: {
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    marginLeft: 12,
+    gap: 12,
+    marginTop: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: "#EAF7EE",
+    borderWidth: 1,
+    borderColor: "#BFE5CB",
   },
-  cargoIconWrap: {
-    width: 30,
-    height: 26,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  cargoIconBackLeft: {
-    position: "absolute",
-    left: 2,
-    top: 1,
-    opacity: 0.72,
-  },
-  cargoIconBackRight: {
-    position: "absolute",
-    right: 2,
-    top: 1,
-    opacity: 0.72,
-  },
-  cargoIconFront: {
-    position: "absolute",
-    top: 8,
-  },
-  roleTitle: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: colors.gray900,
-    marginBottom: 4,
-  },
+  roleInfoTitle: { fontSize: 15, fontWeight: "700", color: colors.text },
   roleSub: {
     fontSize: 14,
-    color: colors.gray500,
+    color: colors.gray700,
+    marginTop: 2,
   },
   offlineLogoutButton: {
     marginTop: 10,
@@ -459,7 +431,6 @@ const styles = StyleSheet.create({
   },
   profileSwitch: {
     width: "100%",
-    marginBottom: 16,
   },
   list: {
     backgroundColor: colors.surface,
@@ -468,9 +439,36 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingBottom: 16,
   },
+  logoutCard: {
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    marginTop: 8,
+    shadowColor: "#000",
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
+  },
+  dangerZone: {
+    marginTop: 20,
+    paddingHorizontal: 16,
+    paddingBottom: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#F5C6C2",
+    backgroundColor: "#FFF7F6",
+  },
+  dangerHint: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginTop: -8,
+    marginLeft: 40,
+  },
   versionText: {
     color: colors.gray500,
     fontSize: 12,
     textAlign: "center",
+    marginTop: 8,
   },
 });

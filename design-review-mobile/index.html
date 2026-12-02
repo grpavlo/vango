@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VanGo: огляд застосунку</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one reading column; each recommendation is text + a "now / proposed" pair side by side. */
+:root{
+  --bg:#f6f8f6; --surface:#ffffff; --fg:#17201b; --muted:#5d6b63; --line:#dfe5e1;
+  --accent:#12813c; --accent-soft:#e3f3e8; --warn:#a45a06; --warn-soft:#fdf0d6; --bad:#b3261e; --bad-soft:#fbe6e4;
+  --stage:#e9eeeb;
+  --display:'Manrope','Segoe UI',Arial,sans-serif; --body:'Inter','Segoe UI',Arial,sans-serif;
+  --m-bg:#f2f5f3; --m-card:#ffffff; --m-fg:#14201a; --m-muted:#66736c; --m-line:#e1e7e3;
+  --m-green:#17964a; --m-green-soft:#e2f4e8; --m-red:#c62828; --m-red-soft:#fde8e6;
+  --m-amber:#9a5b00; --m-amber-soft:#fdefcf; --m-blue:#1d5fc4; --m-blue-soft:#e1ecfb; --m-grey-soft:#edf0ee;
+}
+@media (prefers-color-scheme: dark){ :root:not([data-theme="light"]){
+  --bg:#111613; --surface:#1a211d; --fg:#e8eeea; --muted:#9fada5; --line:#2c3630;
+  --accent:#5fce88; --accent-soft:#1b3325; --warn:#f0b35a; --warn-soft:#3a2c12; --bad:#ff8a80; --bad-soft:#3d1c1a;
+  --stage:#0b0f0d; color-scheme:dark } }
+:root[data-theme="dark"]{
+  --bg:#111613; --surface:#1a211d; --fg:#e8eeea; --muted:#9fada5; --line:#2c3630;
+  --accent:#5fce88; --accent-soft:#1b3325; --warn:#f0b35a; --warn-soft:#3a2c12; --bad:#ff8a80; --bad-soft:#3d1c1a;
+  --stage:#0b0f0d; color-scheme:dark }
+
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 var(--body);padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:32px 64px}
+.wrap{max-width:980px;margin:0 auto;display:flex;flex-direction:column;gap:40px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0;line-height:1.2}
+h1{font-size:34px;font-weight:800;letter-spacing:-.01em}
+h2{font-size:24px;font-weight:800;padding-bottom:10px;border-bottom:2px solid var(--fg)}
+h3{font-size:18px;font-weight:700}
+p{margin:0;max-width:68ch}
+.lead{color:var(--muted);font-size:16px}
+.eyebrow{font:600 12px var(--body);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+header{display:flex;flex-direction:column;gap:10px}
+.top{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;padding:0;margin:0}
+.top li{list-style:none;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:4px}
+.top b{font-family:var(--display);font-size:15px}
+.top span{color:var(--muted);font-size:13.5px}
+section{display:flex;flex-direction:column;gap:28px}
+article{display:flex;flex-direction:column;gap:14px;min-width:0}
+.head{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px}
+.tag{font:600 11.5px var(--body);padding:2px 9px;border-radius:99px;white-space:nowrap}
+.tag.bug{background:var(--bad);color:#fff}
+.tag.hi{background:var(--bad-soft);color:var(--bad)} .tag.mid{background:var(--warn-soft);color:var(--warn)} .tag.lo{background:var(--accent-soft);color:var(--accent)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:6px 28px}
+.two h4{margin:0;font:600 12px var(--body);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.two ul{margin:4px 0 0;padding-left:18px} .two li{margin:3px 0}
+.two>div{min-width:0}
+.cmp{background:var(--stage);border-radius:14px;padding:20px;display:flex;flex-wrap:wrap;gap:24px;justify-content:center;align-items:flex-start}
+.cmp figure{margin:0;display:flex;flex-direction:column;gap:8px;align-items:center;min-width:0;max-width:100%}
+.cmp figcaption{font:600 12px var(--body);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.cmp figcaption.new{color:var(--accent)}
+.shot{width:270px;max-width:100%;border-radius:18px;border:1px solid var(--line);display:block}
+.shot.crop{height:520px;object-fit:cover;object-position:top}
+.shot.wide{width:440px;border-radius:10px}
+.shot.wide.crop{height:300px}
+.scroll{overflow-x:auto;max-width:100%}
+code{font-size:13px;background:var(--accent-soft);padding:1px 5px;border-radius:5px}
+@media (max-width:640px){ .two{grid-template-columns:1fr} h1{font-size:27px} }
+
+/* ---------- mockups (product light theme in both page themes) ---------- */
+.ph{width:290px;max-width:100%;border-radius:18px;background:var(--m-bg);color:var(--m-fg);border:1px solid var(--m-line);font:12.5px/1.4 var(--body);overflow:hidden;display:flex;flex-direction:column;text-align:left}
+.ph .bar{background:var(--m-card);padding:12px 14px;font:700 14px var(--display);border-bottom:1px solid var(--m-line);display:flex;justify-content:space-between;align-items:center}
+.ph .bar.green{background:var(--m-green);color:#fff;border-bottom:0}
+.ph .body{padding:12px;display:flex;flex-direction:column;gap:10px}
+.ph .foot{background:var(--m-card);border-top:1px solid var(--m-line);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.mc{background:var(--m-card);border:1px solid var(--m-line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.mut{color:var(--m-muted);font-size:11.5px}
+.big{font:700 15px var(--display)}
+.price{font:800 16px var(--display);font-variant-numeric:tabular-nums}
+.chip{font:600 11px var(--body);padding:3px 9px;border-radius:99px;white-space:nowrap;display:inline-flex;align-items:center;gap:5px}
+.chip::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.c-g{background:var(--m-green-soft);color:var(--m-green)} .c-a{background:var(--m-amber-soft);color:var(--m-amber)}
+.c-b{background:var(--m-blue-soft);color:var(--m-blue)} .c-n{background:var(--m-grey-soft);color:var(--m-muted)} .c-r{background:var(--m-red-soft);color:var(--m-red)}
+.c-o{background:#fde9da;color:#c2410c}
+.btn{font:600 13px var(--body);border-radius:10px;padding:10px 12px;text-align:center;border:1.5px solid transparent}
+.b1{background:var(--m-green);color:#fff} .b2{border-color:var(--m-green);color:var(--m-green);background:var(--m-card)}
+.b3{color:var(--m-muted)} .bd{color:var(--m-red)} .bdo{border-color:var(--m-red);color:var(--m-red);background:var(--m-card)}
+.sm{padding:6px 10px;font-size:12px;border-radius:8px}
+.route{display:grid;grid-template-columns:10px 1fr;gap:4px 8px;align-items:center}
+.route i{width:8px;height:8px;border-radius:50%;border:2px solid var(--m-green);justify-self:center}
+.route i.to{border-color:#e2671a}
+.inp{border:1px solid var(--m-line);border-radius:9px;padding:9px 10px;background:var(--m-card)}
+.inp.on{border:1.5px solid var(--m-green)}
+.ico{width:22px;height:22px;border-radius:7px;display:inline-grid;place-items:center;font:700 11px var(--body);flex:none}
+.lbl{display:flex;align-items:center;gap:7px;font-weight:700}
+.wrapc{display:flex;flex-wrap:wrap;gap:6px}
+.tile{border:1.5px dashed var(--m-green);border-radius:10px;padding:12px;text-align:center;color:var(--m-green);font-weight:600}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;font-size:10px;color:var(--m-muted);text-align:center}
+.steps span::before{content:"";display:block;height:4px;border-radius:2px;background:var(--m-line);margin-bottom:5px}
+.steps .on::before{background:var(--m-green)} .steps .on{color:var(--m-fg);font-weight:600}
+.web{width:560px;max-width:100%;border-radius:12px;background:var(--m-bg);color:var(--m-fg);border:1px solid var(--m-line);font:12.5px/1.4 var(--body);padding:16px;display:flex;flex-direction:column;gap:12px;text-align:left}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.danger{background:#fff7f6;border-color:#f5c6c2}
+</style>
+<style>
+.ph.dim{opacity:.92}
+.sheet{border-radius:16px 16px 0 0;box-shadow:0 -6px 18px rgba(0,0,0,.08)}
+.toast{background:#1f2a24;color:#fff;border-radius:10px;padding:9px 12px;font-size:12px}
+.toast.err{background:var(--m-red)}
+.gripe{color:var(--m-red);font-weight:600}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <span class="eyebrow">Мобільний застосунок, ролі замовника й водія · 02.12.2026</span>
+  <h1>VanGo: огляд застосунку</h1>
+  <p class="lead">Цей огляд продовжує огляд вебпорталу. Застосунок (версія 1.0.24) переглянуто за кодом екранів у двох ролях. Біля кожного зауваження вказано файл і рядок. Вживу не запускали: на цій машині немає готової збірки, а вхід потребує SMS-коду. Тому знімків тут немає, і стан «Зараз» відтворено схемою за кодом. Приклади «Пропозиція» схематичні: вони показують напрям, а не готовий макет. Шляхи вказано від <code>mobile-app/src</code>.</p>
+</header>
+
+<section>
+  <h2>Головне</h2>
+  <ul class="top">
+    <li><b>Замовлення може зникнути без сліду</b><span>Якщо створити замовлення не вдалося, застосунок нічого не показує. Кнопка при цьому лишається активною, тож легко створити дубль.</span></li>
+    <li><b>Вкладка «В роботі» не відкривається</b><span>Якщо в замовника є тільки розміщені замовлення, вкладка одразу перемикається назад на «Розміщені».</span></li>
+    <li><b>Різні номери одного замовлення</b><span>У списку стоїть «№ 1042», а всередині замовлення і в діалогах водія «№ 87». Перший показує номер замовлення, другий — внутрішній id.</span></li>
+    <li><b>Вигаданий рейтинг «5,0»</b><span>Новий замовник чи водій отримує п'ять зірок, яких ніхто не ставив. А новий водій на екрані замовника, навпаки, виглядає як людина без рейтингу взагалі.</span></li>
+    <li><b>Водієві в дорозі незручно</b><span>«Отримав вантаж» відкриває 3–5 вікон підряд, при помилці мережі фото губляться. Подзвонити замовнику можна лише через маленьку іконку.</span></li>
+    <li><b>Порожня мапа водія</b><span>Якщо за фільтром нічого немає, список просто порожній, і не видно, що фільтр увімкнено. На старті майже кожен водій побачить саме такий екран.</span></li>
+  </ul>
+</section>
+
+<section>
+  <h2>Обидві ролі</h2>
+
+  <article>
+    <div class="head"><h3>1. Рейтинг і лічильник без підписів</h3><span class="tag hi">Високий пріоритет</span></div>
+    <div class="two">
+      <div><h4>Що не так</h4><ul>
+        <li>Якщо оцінок немає, застосунок підставляє 5. Це видно в налаштуваннях (<code>SettingsScreen.js:127</code>), у картці замовлення для водія (<code>OrderCard.js:209</code>) і на екрані оцінки (<code>RatingDetailScreen.js:12</code>). Виходить «Замовник ★ 5,0 · 0 виконано».</li>
+        <li>У замовника на екрані замовлення все навпаки: якщо в нового водія ще немає оцінок, блок рейтингу зникає разом із кількістю поїздок (<code>OrderDetailScreen.js:404</code>).</li>
+        <li>У налаштуваннях і в списку відгуків поруч стоять «★ 4.8 ✓ 12», без жодного слова. Незрозуміло, що означає друге число. Ще й крапка в одному місці і кома в іншому.</li>
+      </ul></div>
+      <div><h4>Рекомендація</h4><ul>
+        <li>Немає оцінок — так і писати: «Новий водій · ще немає оцінок» або «Новий замовник», без зірок.</li>
+        <li>Є оцінки — «★ 4,8 · 12 поїздок» (у замовника «12 замовлень»), завжди з комою.</li>
+        <li>Один компонент рейтингу для налаштувань, карток, екрана замовлення і списку відгуків.</li>
+      </ul></div>
+    </div>
+    <div class="cmp">
+      <figure><figcaption>Зараз (схема)</figcaption>
+        <div class="ph dim"><div class="body">
+          <div class="mc" style="align-items:center;text-align:center"><span class="ico c-n" style="width:56px;height:56px;border-radius:28px;font-size:18px">ОК</span><span class="big">Олена</span>
+            <div class="row" style="justify-content:center;gap:12px"><span>★ <b>5.0</b></span><span style="color:var(--m-green)">✓ <b>0</b></span></div>
+            <span class="mut">380671234567</span></div>
+        </div></div></figure>
+      <figure><figcaption class="new">Пропозиція</figcaption>
+        <div class="ph"><div class="body">
+          <div class="mc" style="align-items:center;text-align:center"><span class="ico c-g" style="width:56px;height:56px;border-radius:28px;font-size:18px">ОК</span><span class="big">Олена</span>
+            <span class="chip c-n">Новий замовник · ще немає оцінок</span>
+            <span class="mut">+380 67 123 4567</span></div>
+          <div class="mc"><span class="mut">Так само з оцінками:</span><span>★ <b>4,8</b> · 12 замовлень</span></div>
+        </div></div></figure>
+    </div>
+  </article>
+
+  <article>
+    <div class="head"><h3>2. Ціни, дати, номери й відмінки</h3><span class="tag mid">Середній пріоритет</span></div>
+    <div class="two">
+      <div><h4>Що не так</h4><ul>
+        <li>У картках ціна «12 500 грн», а на екрані замовлення й у «Моїх замовленнях» — «12500 грн» (<code>MyOrdersScreen.js:220, 750</code>, <code>OrderDetailScreen.js:169, 2217, 2797</code>). Так само в пропозиції водія «Разом: 1800 грн» і в зустрічній ціні.</li>
+        <li>Дата «05-12-2026, 09:00–18:00» через дефіси (<code>OrderDetailScreen.js:195</code>), а скрізь інше — «05.12.2026».</li>
+        <li>Об'єм «1.5 м³» з крапкою, відстань «2,5 км» з комою (<code>OrderCard.js:136, 173</code>).</li>
+        <li>«№ 42», але на екрані оцінки «№42» (<code>RateUserScreen.js:65</code>).</li>
+        <li>Множина: «2 водіїв зацікавлені», «5 водіїв зацікавлені», «2 водіїв обговорюють» (<code>MyOrdersScreen.js:686</code>, <code>OrderDetailScreen.js:2416</code>, <code>OrderCard.js:299</code>).</li>
+        <li>Телефон у профілі показано як «380671234567» (<code>SettingsScreen.js:200</code>), а при вході поле підказує «+380XXXXXXXXX» без пробілів.</li>
+      </ul></div>
+      <div><h4>Рекомендація</h4><ul>
+        <li>Одна функція для грошей (<code>formatMoneyUah</code> уже є в <code>OrderDetailScreen.js:247</code>), одна для дат (дд.мм.рррр), одна для дробових чисел з комою.</li>
+        <li>Одна функція відмінків для всіх лічильників: «1 водій зацікавлений», «2 водії зацікавлені», «5 водіїв зацікавлено». Схожа вже є в <code>StatusTimeline.js:13</code>.</li>
+        <li>Телефон завжди «+380 67 123 4567», і при введенні теж.</li>
+        <li>Номер «№ 42» з пробілом скрізь.</li>
+      </ul></div>
+    </div>
+  </article>
+
+  <article>
+    <div class="head"><h3>3. Вхід і перший вибір ролі</h3><span class="tag mid">Середній пріоритет</span></div>
+    <div class="two">
+      <div><h4>Що не так</h4><ul>
+        <li>Після першого входу людина бачить екран вибору ролі (<code>RoleScreen.js</code>), на якому є лише перемикач «Замовник / Водій» посередині й велика заповнена червона кнопка «Видалити акаунт». Немає ні заголовка, ні пояснення, чим ролі відрізняються. Червона кнопка тут лякає і суперечить власному правилу <code>AppButton</code>: заповнений червоний лише в підтвердженні.</li>
+        <li>На кроці з кодом не видно, на який номер його надіслано, і немає «Надіслати код ще раз» з таймером. Щоб отримати новий код, треба натиснути «Змінити номер» і ввести номер знову.</li>
+        <li>Перемикач ролі в налаштуваннях заповнений зеленим (<code>RoleSwitch.js</code>) і виглядає яскравіше за головні дії. На порталі ми радили для цього світло-зелене тло.</li>
+      </ul></div>
+      <div><h4>Рекомендація</h4><ul>
+        <li>Екран «Як ви користуватиметесь VanGo?»: дві великі картки з іконкою і реченням: «Мені треба перевезти вантаж» і «Я водій, шукаю замовлення». Під ними «Роль можна змінити будь-коли в налаштуваннях».</li>
+        <li>«Видалити акаунт» лишити, бо Apple вимагає видалення ще до заповнення профілю (це закріплено тестом <code>mobile-account-deletion-ui</code>). Але зробити його текстовим посиланням унизу екрана, а не заповненою червоною кнопкою.</li>
+        <li>Крок коду: «Код надіслано на +380 67 123 4567», а під полем «Надіслати ще раз через 0:45».</li>
+        <li>Активна роль у перемикачі: світло-зелене тло, зелений текст.</li>
+      </ul></div>
+    </div>
+    <div class="cmp">
+      <figure><figcaption>Зараз (схема)</figcaption>
+        <div class="ph dim"><div class="body" style="padding:60px 16px;align-items:center;gap:40px">
+          <div class="row" style="width:80%;border:1px solid var(--m-line);border-radius:20px;overflow:hidden;gap:0;background:#fff"><div style="flex:1;padding:9px;text-align:center;font-weight:600">Замовник</div><div style="flex:1;padding:9px;text-align:center;font-weight:600">Водій</div></div>
+          <div class="btn" style="width:100%;background:#EF4444;color:#fff">Видалити акаунт</div>
+        </div></div></figure>
+      <figure><figcaption class="new">Пропозиція</figcaption>
+        <div class="ph"><div class="body" style="padding:22px 14px">
+          <span class="big" style="font-size:18px">Як ви користуватиметесь VanGo?</span>
+          <div class="mc" style="border:1.5px solid var(--m-green);background:var(--m-green-soft)"><div class="lbl"><span class="ico c-g" style="background:#fff">▣</span>Мені треба перевезти вантаж</div><span class="mut">Створюйте замовлення й обирайте водія за ціною та рейтингом.</span></div>
+          <div class="mc"><div class="lbl"><span class="ico c-o">⛟</span>Я водій, шукаю замовлення</div><span class="mut">Знаходьте замовлення на мапі й пропонуйте свою ціну.</span></div>
+          <span class="mut" style="text-align:center">Роль можна змінити будь-коли в налаштуваннях</span>
+          <div class="btn b1">Продовжити</div>
+          <span class="mut" style="text-align:center;color:var(--m-red)">Видалити акаунт</span>
+        </div></div></figure>
+    </div>
+  </article>
+
+  <article>
+    <div class="head"><h3>4. Кнопки-іконки та доступність</h3><span class="tag mid">Середній пріоритет</span></div>
+    <div class="two">
+      <div><h4>Що не так</h4><ul>
+        <li>Без підпису для VoiceOver лишилися: «Назад», олівець і кошик у шапці замовлення (<code>OrderDetailScreen.js:2379–2391</code>), дзвінок (<code>:2487</code>), закриття фото (<code>:2638</code>), зірки й «Назад» на екрані оцінки, дзвіночок сповіщень (<code>NotificationBell.js</code>).</li>
+        <li>Дзвінок — іконка 28 px без розширеної зони натискання.</li>
+        <li>У списку замовника весь рядок кандидата є кнопкою дзвінка. Хотів відкрити профіль водія — а почався дзвінок (<code>MyOrdersScreen.js:637</code>).</li>
+        <li>Тексти лише в чоловічому роді: «Отримав вантаж», «Я вже зателефонував», «залишив оцінку».</li>
+      </ul></div>
+      <div><h4>Рекомендація</h4><ul>
+        <li>Додати <code>accessibilityLabel</code>: «Назад», «Редагувати замовлення», «Видалити замовлення», «Подзвонити замовнику», «Сповіщення», «Оцінка 4 з 5».</li>
+        <li>Дзвінок — окрема кнопка «Подзвонити» з текстом, не менше 44 px. Рядок кандидата відкриває профіль.</li>
+        <li>Нейтральні формулювання: «Вантаж отримано», «Вантаж доставлено», «Вказати результат дзвінка», «Оцінка від замовника Олени».</li>
+      </ul></div>
+    </div>
+  </article>
+</section>
+
+<section>
+  <h2>Замовник</h2>
+
+  <article>
+    <div class="head"><h3>5. Створення замовлення мовчки не вдається, вкладка «В роботі» не відкривається</h3><span class="tag bug">Помилка</span></div>
+    <div class="two">
+      <div><h4>Що не так</h4><ul>
+        <li>Створення замовлення: якщо запит падає, помилка йде лише в консоль (<code>CreateOrderScreen.js:467</code>). Людина бачить, що нічого не сталося. Кнопку «Розмістити» не блокують, поки вантажаться фото, тож на слабкому інтернеті легко створити два замовлення.</li>
+        <li>Так само мовчки падають «Відмінити резерв», «Прийняти» і «Відхилити» у списку (<code>MyOrdersScreen.js:183–216</code>).</li>
+        <li>Вкладка «В роботі»: коли таких замовлень 0, а розміщених більше 0, ефект перемикає на «Розміщені» при <b>кожній</b> зміні вкладки (<code>MyOrdersScreen.js:982</code>). Натискання на «В роботі» одразу повертає назад, тому вкладка виглядає зламаною.</li>
+      </ul></div>
+      <div><h4>Рекомендація</h4><ul>
+        <li>Під час запиту кнопка показує «Розміщуємо…» і неактивна.</li>
+        <li>Помилка: червоне повідомлення «Не вдалося розмістити замовлення. Перевірте інтернет і спробуйте ще раз». Введене в форму не стирати.</li>
+        <li>Успіх: «Замовлення розміщено. Водії вже бачать його».</li>
+        <li>Автоперемикання вкладки робити лише один раз, при першому завантаженні.</li>
+      </ul></div>
+    </div>
+    <div class="cmp">
+      <figure><figcaption class="new">Пропозиція: невдала спроба</figcaption>
+        <div class="ph"><div class="bar"><span>Час і ціна</span><span class="mut">3 з 3</span></div><div class="body">
+          <div class="steps" style="grid-template-columns:repeat(3,1fr)"><span class="on">Маршрут</span><span class="on">Вантаж</span><span class="on">Час і ціна</span></div>
+          <div class="mc"><b>Ваша ціна</b><div class="inp on" style="display:flex;justify-content:space-between"><b>3 000</b><span class="mut">грн</span></div></div>
+          <div class="toast err">Не вдалося розмістити замовлення. Перевірте інтернет і спробуйте ще раз.</div>
+        </div><div class="foot"><div class="btn b1">Спробувати ще раз</div></div></div></figure>
+      <figure><figcaption class="new">Пропозиція: під час запиту</figcaption>
+        <div class="ph"><div class="body" style="padding-top:150px">
+          <span class="mut" style="text-align:center">Завантажуємо фото: 2 з 3</span>
+        </div><div class="foot"><div class="btn b1" style="opacity:.55">Розміщуємо…</div></div></div></figure>
+    </div>
+  </article>
+
+  <article>
+    <div class="head"><h3>6. Список і екран замовлення пропонують різні дії</h3><span class="tag hi">Високий пріоритет</span></div>
+    <div class="two">
+      <div><h4>Що не так</h4><ul>
+        <li>Екран замовлення працює за новою схемою відгуків (<code>NEW_RESPONSE_FLOW</code>, <code>OrderDetailScreen.js:73</code>), а список досі показує кнопки старої схеми з резервом: «Прийняти / Відхилити», «Відмінити резерв», рядок «Буде через N хв» (<code>MyOrdersScreen.js:690–784</code>).</li>
+        <li>«Прийняти» у списку відкриває системне вікно з трьома кнопками «Відхилити / Скасувати / Прийняти», тож «Відхилити» є двічі. А «Відхилити» на картці відхиляє одразу, без підтвердження.</li>
+        <li>Тексти для цих діалогів уже є в <code>orderDialogs.js</code>, але список їх не використовує.</li>
+      </ul></div>
+      <div><h4>Рекомендація</h4><ul>
+        <li>Прибрати зі списку блоки старої схеми.</li>
+        <li>На картці з відгуками одна дія: «Переглянути пропозиції (3)». Вона веде на екран замовлення, де водіїв можна порівняти й обрати.</li>
+        <li>Над нею короткий підсумок: «3 водії зацікавлені · від 2 400 грн».</li>
+      </ul></div>
+    </div>
+    <div class="cmp">
+      <figure><figcaption>Зараз (схема)</figcaption>
+        <div class="ph dim"><div class="body">
+          <div class="mc"><div class="row"><span class="chip c-a">Очікує підтвердження</span><span class="mut">№ 42</span></div>
+            <span class="big">Київ → Біла Церква</span>
+            <div class="row"><span>Іван · ★ 4.9 ✓ 31</span><span class="mut">Буде 25 хв</span></div>
+            <span class="mut">2 водіїв зацікавлені</span>
+            <div class="row"><div class="btn sm bdo" style="flex:1">Відхилити</div><div class="btn sm b1" style="flex:1">Прийняти</div></div>
+            <div class="btn sm b3">Відмінити резерв</div></div>
+        </div></div></figure>
+      <figure><figcaption class="new">Пропозиція</figcaption>
+        <div class="ph"><div class="body">
+          <div class="mc"><div class="row"><span class="chip c-a">Є пропозиції</span><span class="mut">№ 42</span></div>
+            <div class="row"><span class="big">Київ → Біла Церква</span><span class="price">Договірна</span></div>
+            <span class="mut">05.12 · 09:00–18:00 · ≈ 84 км</span>
+            <div class="row" style="border-top:1px solid var(--m-line);padding-top:8px"><span><b>2 водії зацікавлені</b></span><span class="mut">від 2 400 грн</span></div>
+            <div class="btn sm b1">Переглянути пропозиції (2)</div></div>
+        </div></div></figure>
+    </div>
+  </article>
+
+  <article>
+    <div class="head"><h3>7. Редагування не схоже на створення</h3><span class="tag mid">Середній пріоритет</span></div>
+    <div class="two">
+      <div><h4>Що не так</h4><ul>
+        <li>Створення — три кроки, а редагування (<code>EditOrderScreen.js</code>) — одна довга форма з іншими словами: «Карта» замість «Картка», «Опис вантажу» замість «Що веземо», «Д x Ш x В» з латинською x, «~N км по дорозі» замість «≈ N км дорогою».</li>
+        <li>Поле «Кінець вікна завантаження» звучить як жаргон. Галочки допомоги стоять без заголовка. Кнопка «Зберегти» має власний розмір і закруглення, не як решта.</li>
+        <li>Після збереження з'являється просто «Змінено».</li>
+        <li>У створенні два поля часу поруч підписані лише заповнювачами «09:00» і «18:00» (<code>CreateOrderScreen.js:891, 928</code>). Коли їх заповнено, вже не видно, де початок, а де кінець. Поле ціни без «грн» і без підказки.</li>
+      </ul></div>
+      <div><h4>Рекомендація</h4><ul>
+        <li>Редагування з тих самих блоків, що й створення: ті самі назви полів, ті самі перемикачі. Можна відкривати одразу на потрібному кроці.</li>
+        <li>Поле часу одним рядком: «Завантаження з [09:00] до [18:00]».</li>
+        <li>Ціна: підказка «Наприклад, 3 000» і «грн» праворуч у полі.</li>
+        <li>Повідомлення «Зміни збережено».</li>
+      </ul></div>
+    </div>
+    <div class="cmp">
+      <figure><figcaption class="new">Пропозиція: час і ціна</figcaption>
+        <div class="ph"><div class="body">
+          <div class="mc"><b>Час завантаження</b>
+            <div class="row"><span class="mut">з</span><div class="inp" style="flex:1;text-align:center">09:00</div><span class="mut">до</span><div class="inp" style="flex:1;text-align:center">18:00</div></div></div>
+          <div class="mc"><b>Ваша ціна</b><div class="inp" style="display:flex;justify-content:space-between"><span class="mut">Наприклад, 3 000</span><span class="mut">грн</span></div></div>
+        </div></div></figure>
+    </div>
+  </article>
+
+  <article>
+    <div class="head"><h3>8. Дрібніше</h3><span class="tag lo">Низький пріоритет</span></div>
+    <div class="two">
+      <div><h4>Екран замовлення й список</h4><ul>
+        <li><b>Повідомлення про історію.</b> Від моменту, коли водій забрав вантаж, на кожній картці написано «Кнопка переміщення в історію з'явиться через 3 дн.» (<code>MyOrdersScreen.js:877</code>). Звучить як збій. Краще перший день не показувати, далі писати «Якщо водій не позначить доставку, через 2 дн. ви зможете завершити замовлення самостійно». Кнопку назвати «Завершити замовлення».</li>
+        <li><b>Олівець і кошик</b> на екрані замовлення видно, поки не обрано водія, тобто й для скасованих та прострочених замовлень (<code>OrderDetailScreen.js:2383</code>). У списку їх показують лише для нових. Варто зробити так само.</li>
+        <li><b>«Вільна дата»</b> пояснюється тричі: вікном при кожній галочці, підказкою і кнопкою «i» (<code>CreateOrderScreen.js:366</code>). Вікно можна прибрати.</li>
+      </ul></div>
+      <div><h4>Оцінка, профіль, підтримка</h4><ul>
+        <li><b>Оцінка водія.</b> Немає «Пропустити». Після відправки з'являється вікно «Дякуємо / OK», хоча досить короткого повідомлення й повернення назад. Під зірками варто підписати значення: «Погано» … «Відмінно».</li>
+        <li><b>Профіль замовника.</b> «По-батькові» слід писати «По батькові». «Селфі» без пояснення краще замінити на «Фото профілю (необов'язково)». Заголовок зсунуто вліво через відступ 90 px (<code>EditCustomerProfileScreen.js:252</code>).</li>
+        <li><b>Підтримка.</b> Одна дія має три назви: «Питання розробникам», «Передати у техпідтримку», «Передати розробникам». Краще всюди «Написати в підтримку». Відповідь «Як створити замовлення?» описує стару форму, де габарити обов'язкові, і вживає «Клієнт» замість «Замовник».</li>
+      </ul></div>
+    </div>
+  </article>
+</section>
+
+<section>
+  <h2>Водій</h2>
+
+  <article>
+    <div class="head"><h3>9. Помилки на екранах водія</h3><span class="tag bug">Помилка</span></div>
+    <div class="two">
+      <div><h4>Що не так</h4><ul>
+        <li><b>Два номери замовлення.</b> У картці стоїть <code>orderNumber</code> (<code>OrderCard.js:207</code>), а в шапці замовлення й у діалогах «Ви отримали вантаж за замовленням № …» — внутрішній <code>id</code> (<code>OrderDetailScreen.js:2382</code>, <code>orderDialogs.js:6–40</code>). Водій і замовник по телефону називають різні номери.</li>
+        <li><b>Вічне завантаження.</b> Якщо замовлення не завантажилось, помилка йде в консоль, і водій бачить крутилку без кнопки «Назад» (<code>OrderDetailScreen.js:853, 2297</code>). А якщо не завантажився відгук водія, знову з'являється «Відгукнутися» на замовлення, на яке він уже відгукнувся (<code>:845</code>).</li>
+        <li><b>Підпис фото.</b> Плитка для фото «ззаду зліва» підписана «Ззаду справа» (<code>EditProfile.js:479</code>). Водій сфотографує не той бік.</li>
+        <li><b>«Замовник Замовник залишив оцінку».</b> Якщо імені немає, замість нього підставляється назва ролі (<code>RatingDetailScreen.js:15, 38</code>).</li>
+      </ul></div>
+      <div><h4>Рекомендація</h4><ul>
+        <li>Скрізь показувати <code>order.orderNumber || order.id</code>, і в діалогах теж.</li>
+        <li>Стан помилки зі стрілкою «Назад»: «Не вдалося завантажити замовлення. Перевірте з'єднання» і кнопка «Спробувати ще раз». Якщо відгук не завантажився, лишати попередній стан, а не скидати.</li>
+        <li>Підпис «Ззаду зліва». Кнопка «Назад» на першому кроці анкети питає «Вийти без збереження?».</li>
+        <li>«Замовник оцінив вашу роботу» або «Оцінка від замовника Олени».</li>
+      </ul></div>
+    </div>
+  </article>
+
+  <article>
+    <div class="head"><h3>10. Порожня мапа і невидимий фільтр</h3><span class="tag hi">Високий пріоритет</span></div>
+    <div class="two">
+      <div><h4>Що не так</h4><ul>
+        <li>Якщо за фільтром нічого немає, список під мапою просто порожній (<code>AllOrdersScreen.js:1492</code>). На старті платформи так буде у більшості водіїв, про це навіть попереджає вікно «Ми тільки починаємо!».</li>
+        <li>Кнопка «Фільтр» — велика заповнена зелена, з однаковим підписом незалежно від того, чи щось налаштовано. Не видно, що зараз показано не всі замовлення.</li>
+        <li>Маркери місцевих замовлень яскраво-жовті (<code>#fffb0b</code>, <code>:1123</code>), погано видно на мапі і не збігаються з синім чипом «Місцеве». Коло радіуса червоне з зеленою обводкою.</li>
+      </ul></div>
+      <div><h4>Рекомендація</h4><ul>
+        <li>Порожній стан: «Поки немає замовлень за вашим фільтром», під ним «Збережіть пошук — ми надішлемо сповіщення, щойно з'явиться відповідне». Кнопки «Зберегти пошук» і «Змінити фільтр».</li>
+        <li>Кнопка фільтра з умовами: «Черкаси · 30 км ✕». Контурна, бо це не головна дія.</li>
+        <li>Кольори маркерів як у чипів: синій для місцевих, помаранчевий для міжміських. Коло радіуса світло-зелене.</li>
+      </ul></div>
+    </div>
+    <div class="cmp">
+      <figure><figcaption>Зараз (схема)</figcaption>
+        <div class="ph dim"><div class="body" style="padding:0;gap:0">
+          <div style="height:200px;background:repeating-linear-gradient(45deg,#e4ebe6 0 12px,#edf2ee 12px 24px)"></div>
+          <div class="sheet mc" style="border-radius:16px 16px 0 0;margin-top:-14px;min-height:170px"><div class="btn b1 sm">Фільтр</div></div>
+        </div></div></figure>
+      <figure><figcaption class="new">Пропозиція</figcaption>
+        <div class="ph"><div class="body" style="padding:0;gap:0">
+          <div style="height:200px;background:repeating-linear-gradient(45deg,#e4ebe6 0 12px,#edf2ee 12px 24px);position:relative"><span class="chip" style="position:absolute;left:10px;top:10px;background:#fff;color:var(--m-green);border:1.5px solid var(--m-green)">Черкаси · 30 км ✕</span></div>
+          <div class="mc" style="border-radius:16px 16px 0 0;margin-top:-14px;align-items:center;text-align:center;gap:8px;padding:16px">
+            <span class="big">Поки немає замовлень за вашим фільтром</span>
+            <span class="mut" style="font-size:12px">Збережіть пошук — ми надішлемо сповіщення, щойно з'явиться відповідне замовлення.</span>
+            <div class="btn sm b1" style="width:100%">Зберегти пошук</div>
+            <div class="btn sm b3">Змінити фільтр</div></div>
+        </div></div></figure>
+    </div>
+  </article>
+
+  <article>
+    <div class="head"><h3>11. Водій у дорозі: статус, дзвінок, фото</h3><span class="tag hi">Високий пріоритет</span></div>
+    <div class="two">
+      <div><h4>Що не так</h4><ul>
+        <li>«Отримав вантаж» відкриває: підтвердження → «Додати фото?» → камеру → «Додати ще одне фото?» після кожного знімка (<code>OrderDetailScreen.js:1500–1550</code>). Це 3–5 вікон біля складу.</li>
+        <li>Якщо відправка не вдалася, з'являється вікно помилки, і всі фото губляться (<code>:1488</code>). Доводиться знімати знову.</li>
+        <li>Внизу лише кнопка статусу. Подзвонити замовнику можна тільки маленькою іконкою, а маршрут відкривається іконкою в блоці адреси. У «Моїх замовленнях» є «Маршрут», але немає дзвінка.</li>
+        <li>Кнопка й діалог говорять різними словами: «Віддав вантаж» на кнопці, «Передав вантаж» у діалозі, «Вантаж доставлено» в старій схемі.</li>
+      </ul></div>
+      <div><h4>Рекомендація</h4><ul>
+        <li>Закріплена нижня панель: велика кнопка статусу і під нею дві рівні «Подзвонити» та «Маршрут». «Маршрут» веде до завантаження чи розвантаження залежно від етапу.</li>
+        <li>Одне нижнє вікно «Підтвердити отримання вантажу?» з рядком мініатюр і плиткою «＋». Кнопки «Підтвердити» та «Без фото».</li>
+        <li>Якщо мережа підвела: фото лишаються, кнопка «Надіслати ще раз». Ще краще ставити відправку в чергу.</li>
+        <li>Одні слова скрізь: «Вантаж отримано», «Вантаж доставлено».</li>
+      </ul></div>
+    </div>
+    <div class="cmp">
+      <figure><figcaption class="new">Пропозиція: нижня панель</figcaption>
+        <div class="ph"><div class="bar"><span>Замовлення № 1042</span><span class="chip c-b">В дорозі</span></div><div class="body">
+          <div class="mc"><div class="route"><i></i><span>вул. Смілянська, 2, Черкаси</span><i class="to"></i><span><b>вул. Хрещатик, 10, Київ</b></span></div><span class="mut">Розвантаження до 18:00 · ≈ 192 км</span></div>
+        </div><div class="foot"><div class="btn b1" style="padding:14px">Вантаж доставлено</div><div class="row"><div class="btn sm b2" style="flex:1">✆ Подзвонити</div><div class="btn sm b2" style="flex:1">➤ Маршрут</div></div></div></div></figure>
+      <figure><figcaption class="new">Пропозиція: одне вікно з фото</figcaption>
+        <div class="ph"><div class="body" style="padding-top:120px;padding-bottom:0"></div>
+          <div class="foot sheet"><b class="big">Підтвердити отримання вантажу?</b><span class="mut">Фото вантажу захистять вас у разі суперечки.</span>
+            <div class="row" style="justify-content:flex-start"><span class="tile" style="width:44px;height:44px;padding:0;display:grid;place-items:center;border-style:solid;background:var(--m-green-soft)">▣</span><span class="tile" style="width:44px;height:44px;padding:0;display:grid;place-items:center;border-style:solid;background:var(--m-green-soft)">▣</span><span class="tile" style="width:44px;height:44px;padding:0;display:grid;place-items:center">＋</span></div>
+            <div class="btn b1">Підтвердити з 2 фото</div><div class="btn sm b3">Без фото</div></div></div></figure>
+    </div>
+  </article>
+
+  <article>
+    <div class="head"><h3>12. Погодинна пропозиція в місті</h3><span class="tag hi">Високий пріоритет</span></div>
+    <div class="two">
+      <div><h4>Що не так</h4><ul>
+        <li>Поля ставки, мінімальних годин і часу прибуття згорнуто під «Дані для пропозиції» (<code>OrderDetailScreen.js:690</code>). Велику кнопку «Запропонувати ціну» видно завжди. Водій натискає її й отримує вікно «Вкажіть коректну ставку за годину».</li>
+        <li>Стрілка показує навпаки: коли розгорнуто, вона дивиться вниз (<code>:2023</code>).</li>
+        <li>«Разом: 1800 грн» без пробілу і без пояснення, як порахувано.</li>
+        <li>Підказка «Замовник отримає офер…» — англіцизм.</li>
+      </ul></div>
+      <div><h4>Рекомендація</h4><ul>
+        <li>Форму показувати розгорнутою, якщо водій ще не зберігав свої ставки. Кнопка неактивна, поки поля не заповнено.</li>
+        <li>«Разом: 1 800 грн · 2 год × 900 грн».</li>
+        <li>«Замовник отримає вашу пропозицію і підтвердить її в застосунку».</li>
+        <li>Чипи часу прибуття позначити як вибрані для VoiceOver.</li>
+      </ul></div>
+    </div>
+    <div class="cmp">
+      <figure><figcaption class="new">Пропозиція</figcaption>
+        <div class="ph"><div class="body">
+          <div class="mc"><b>Ваша пропозиція</b>
+            <div class="row"><span>Ставка</span><div class="inp on" style="width:120px;display:flex;justify-content:space-between"><b>900</b><span class="mut">грн/год</span></div></div>
+            <div class="row"><span>Мінімум</span><div class="inp" style="width:120px;display:flex;justify-content:space-between"><b>2</b><span class="mut">год</span></div></div>
+            <span>Буду через</span><div class="wrapc"><span class="chip c-n">15 хв</span><span class="chip" style="background:var(--m-green);color:#fff">30 хв</span><span class="chip c-n">1 год</span></div>
+            <div class="row" style="border-top:1px solid var(--m-line);padding-top:8px"><b>Разом від 1 800 грн</b><span class="mut">2 год × 900 грн</span></div></div>
+        </div><div class="foot"><div class="btn b1">Запропонувати ціну</div><span class="mut" style="text-align:center">Замовник отримає вашу пропозицію і підтвердить її в застосунку</span></div></div></figure>
+    </div>
+  </article>
+
+  <article>
+    <div class="head"><h3>13. Торг і завершення</h3><span class="tag mid">Середній пріоритет</span></div>
+    <div class="two">
+      <div><h4>Що не так</h4><ul>
+        <li>Кнопки торгу намальовано вручну, а не стандартними варіантами: «Скасувати запит» іншим червоним (<code>#EF4444</code>), контурна «Домовились, виконаю» теж власного вигляду (<code>OrderDetailScreen.js:1841, 1910</code>).</li>
+        <li>Статус з емодзі «🟡 Ведеться обговорення». Два формати таймера: «05 хв залишилось» і «Залишилось ~5 хв».</li>
+        <li>Під час зустрічної ціни кнопка «Відхилити замовлення» звучить так, ніби водій скасовує замовлення, а не відмовляється від ціни.</li>
+        <li>На власному замовленні просто сірий текст «Не можна відгукуватися на власне замовлення».</li>
+        <li>Свято «Замовлення виконане» з'являється одразу після «Вантаж доставлено», хоча замовник ще не підтвердив (<code>DriverCompletionCelebration.js:156</code>). У погодинних замовленнях заробіток показано як «— грн». Під святковим вікном уже відкривається оцінка.</li>
+      </ul></div>
+      <div><h4>Рекомендація</h4><ul>
+        <li>Стандартні варіанти кнопок <code>dangerOutline</code> і <code>secondary</code>.</li>
+        <li>Чип «Обговорення» жовтого тону замість емодзі. Один формат «Залишилось 5 хв».</li>
+        <li>«Відмовитися від цієї ціни».</li>
+        <li>Власне замовлення — інформаційна плашка «Це ваше замовлення. Відгукуватися на нього можуть інші водії».</li>
+        <li>Після доставки — «Вантаж доставлено!» і «Чекаємо підтвердження замовника». Рядок заробітку ховати, якщо суми немає. Оцінку відкривати після натискання «Супер».</li>
+      </ul></div>
+    </div>
+  </article>
+
+  <article>
+    <div class="head"><h3>14. Дрібніше</h3><span class="tag lo">Низький пріоритет</span></div>
+    <div class="two">
+      <div><h4>Тексти</h4><ul>
+        <li><b>Вікно «Ми тільки починаємо!»</b> каже «Не поспішайте видаляти застосунок!», тобто саме підказує думку про видалення. І «ви зможете отримати пропозицію», хоча водій не отримує пропозицій, а відгукується на замовлення. Пропозиція: «Збережіть пошук — ми надішлемо сповіщення, щойно з'явиться відповідне замовлення», і кнопка веде до збережених пошуків.</li>
+      </ul></div>
+      <div><h4>Код, який користувач не бачить, але варто прибрати</h4><ul>
+        <li><code>BalanceScreen.js</code> з англійськими «Balance» і «Withdraw», <code>FavoriteDriversScreen.js</code> з «Driver ID», <code>AnalyticsScreen.js</code> («Тестова панель…», адмінський запит). Зараз до них не можна потрапити, але один випадковий рядок навігації — і вони опиняться в збірці для Apple. Видалити або сховати за перевіркою адміністратора.</li>
+        <li>Закоментовані блоки «Мова», «Роль», «Аналітика» в <code>SettingsScreen.js:229, 279</code>.</li>
+      </ul></div>
+    </div>
+  </article>
+</section>
+
+<section>
+  <h2>З чого почати</h2>
+  <div class="two">
+    <div><h4>Перший етап: помилки</h4><ul><li>Створення замовлення з видимою помилкою і без дублів, вкладка «В роботі» (п. 5).</li><li>Один номер замовлення, стан помилки замість вічного завантаження, підпис фото, «Замовник Замовник» (п. 9).</li><li>Прибрати вигаданий рейтинг «5,0» (п. 1).</li><li>Прибрати старі кнопки резерву зі списку замовника (п. 6).</li></ul></div>
+    <div><h4>Другий етап: зручність</h4><ul><li>Водій у дорозі: нижня панель і одне вікно з фото (п. 11).</li><li>Порожня мапа й видимий фільтр (п. 10), погодинна пропозиція (п. 12).</li><li>Спільні формати цін, дат і відмінків (п. 2), підписи для VoiceOver (п. 4).</li><li>Екран вибору ролі (п. 3), редагування як створення (п. 7), решта дрібниць.</li></ul></div>
+  </div>
+  <p class="lead">Огляд зроблено за кодом, без запуску на телефоні. Варто пройти пункти 5, 9 і 11 вживу на тестовому акаунті, перш ніж братися за виправлення. Особливо поведінку на слабкому інтернеті: її з коду видно, але не відчути.</p>
+</section>
+</div>
+</body>
+</html>

@@ -8,7 +8,8 @@ function normalizeRating(value, fallback = 5) {
   return Number.isFinite(num) && num > 0 ? Math.round(num * 10) / 10 : fallback;
 }
 
-async function getRoleRatings(userIds, role) {
+// { [userId]: { rating, count } }; rating is null while the user has no ratings in this role.
+async function getRoleRatingSummaries(userIds, role) {
   const ids = [
     ...new Set((userIds || []).map(Number).filter((id) => Number.isInteger(id) && id > 0)),
   ];
@@ -54,10 +55,19 @@ async function getRoleRatings(userIds, role) {
 
   const result = {};
   ids.forEach((id) => {
-    result[id] =
-      sums[id].count > 0
-        ? normalizeRating(sums[id].total / sums[id].count)
-        : 5;
+    const { total, count } = sums[id];
+    result[id] = { rating: count > 0 ? normalizeRating(total / count) : null, count };
+  });
+  return result;
+}
+
+// Legacy shape kept for existing clients: 5 when there are no ratings yet.
+// Clients that must tell "new user" apart read the count from getRoleRatingSummaries.
+async function getRoleRatings(userIds, role) {
+  const summaries = await getRoleRatingSummaries(userIds, role);
+  const result = {};
+  Object.entries(summaries).forEach(([id, summary]) => {
+    result[id] = summary.rating ?? 5;
   });
   return result;
 }
@@ -65,6 +75,11 @@ async function getRoleRatings(userIds, role) {
 async function getRoleRating(userId, role) {
   const ratings = await getRoleRatings([userId], role);
   return ratings[Number(userId)] ?? 5;
+}
+
+async function getRoleRatingCount(userId, role) {
+  const summaries = await getRoleRatingSummaries([userId], role);
+  return summaries[Number(userId)]?.count ?? 0;
 }
 
 async function getCompletedOrderCounts(userIds, role) {
@@ -110,6 +125,8 @@ module.exports = {
   getCompletedOrderCount,
   getCompletedOrderCounts,
   getRoleRating,
+  getRoleRatingCount,
+  getRoleRatingSummaries,
   getRoleRatings,
   normalizeRating,
 };

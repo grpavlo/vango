@@ -3,6 +3,7 @@ import { View, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 import AppInput from './AppInput';
+import { colors } from './Colors';
 
 export default function UniversalDateTimeInput({
   value,
@@ -41,6 +42,7 @@ export default function UniversalDateTimeInput({
       </TouchableOpacity>
       {showDate && (
         <DateTimePicker
+          accentColor={colors.green}
           value={value || new Date()}
           mode="date"
           is24Hour
@@ -60,6 +62,7 @@ export default function UniversalDateTimeInput({
       )}
       {showTime && (
         <DateTimePicker
+          accentColor={colors.green}
           value={mode === 'datetime' ? tempDate : value || new Date()}
           mode="time"
           is24Hour

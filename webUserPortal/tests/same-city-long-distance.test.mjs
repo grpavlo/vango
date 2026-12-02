@@ -25,13 +25,13 @@ test('portal: long-distance form explains why a same-city route becomes local', 
   assert.equal(isSameCityLongDistance(kyiv, kyiv2, 85), false);
   assert.equal(isSameCityLongDistance(kyiv, lviv, 540), false);
   assert.equal(isSameCityLongDistance({ city: '' }, { city: '' }, 5), false);
-  assert.match(src, /<AddressFields longDistance=\{longDistance\}\/>/);
+  assert.match(src, /<AddressFields longDistance=\{longDistance\}[^>]*\/>/);
   assert.match(src, /тому замовлення буде оформлене як місцеве/);
 });
 
 test('app: create screen explains same-city downgrade of a long-distance choice', () => {
-  const src = read('../../mobile-app/src/screens/CreateOrderScreen.js');
-  const { sameCityLocalHint } = load(src, ['sameCityLocalHint'], ts.ScriptKind.JSX);
+  const src = read('../../mobile-app/src/screens/OrderFormScreen.js');
+  const { sameCityLocalHint } = load(read('../../mobile-app/src/orderForm.js').replace(/^export /gm, ''), ['sameCityLocalHint'], ts.ScriptKind.JSX);
   assert.match(sameCityLocalHint('Київ'), /^Обидві адреси у місті Київ, тому замовлення буде оформлене як місцеве\./);
   assert.match(sameCityLocalHint(''), /^Обидві адреси в одному місті/);
   assert.match(src, /selectedOrderType === ORDER_TYPE_LONG_DISTANCE && isLocalSelected && isSameCityRoute/);

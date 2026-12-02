@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  FlatList,
+  SectionList,
   SafeAreaView,
   StyleSheet,
   Text,
@@ -8,7 +8,9 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors } from '../components/Colors';
+import AppButton from '../components/AppButton';
+import { colors, statusTones } from '../components/Colors';
+import { getNotificationView, groupNotificationsByDay } from '../notificationKind';
 import {
   getUnreadNotificationCount,
   markAllNotificationsRead,
@@ -19,13 +21,8 @@ import {
 function formatNotificationTime(value) {
   const date = value ? new Date(value) : null;
   if (!date || Number.isNaN(date.getTime())) return '';
-
-  return date.toLocaleString('uk-UA', {
-    day: '2-digit',
-    month: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const pad = (n) => (n < 10 ? `0${n}` : n);
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function getNavigationTarget(item) {
@@ -107,61 +104,88 @@ export default function NotificationsScreen({ navigation }) {
   useEffect(() => subscribeNotifications(setItems), []);
 
   const unreadCount = useMemo(() => getUnreadNotificationCount(items), [items]);
+  const sections = useMemo(() => groupNotificationsByDay(items), [items]);
 
   async function handleMarkAllRead() {
     await markAllNotificationsRead();
   }
 
-  async function handlePressNotification(item) {
+  function getTarget(item, view) {
+    // Сповіщення, що вимагають дії із замовленням, відкривають замовлення:
+    // там є кнопка потрібної дії (наприклад, «Підтвердити доставку»).
+    if (view.openOrder) {
+      return {
+        route: 'OrderDetail',
+        params: { orderId: item.data.orderId, notificationOpenedAt: item.id },
+      };
+    }
+    return getNavigationTarget(item);
+  }
+
+  async function handlePressNotification(item, view) {
     await markNotificationRead(item.id);
-    const target = getNavigationTarget(item);
+    const target = getTarget(item, view);
     if (target) {
       navigation.navigate(target.route, target.params);
     }
   }
 
   function renderNotification({ item }) {
-    const target = getNavigationTarget(item);
+    const view = getNotificationView(item);
+    const target = getTarget(item, view);
+    const palette = statusTones[view.tone] || statusTones.neutral;
+    const meta = [view.orderNumber ? `№ ${view.orderNumber}` : '', formatNotificationTime(item.receivedAt)]
+      .filter(Boolean)
+      .join(' · ');
+    const showAction = Boolean(view.actionLabel && target && !item.read);
 
     return (
       <TouchableOpacity
         activeOpacity={0.82}
-        style={[styles.card, !item.read && styles.unreadCard]}
-        onPress={() => handlePressNotification(item)}
+        style={[
+          styles.card,
+          !item.read && styles.unreadCard,
+          view.kind === 'action' && !item.read && { borderColor: palette.fg },
+        ]}
+        onPress={() => handlePressNotification(item, view)}
+        accessibilityRole="button"
       >
-        <View style={styles.iconWrap}>
-          <Ionicons
-            name={item.read ? 'notifications-outline' : 'notifications'}
-            size={22}
-            color={colors.primary}
-          />
-        </View>
-
-        <View style={styles.content}>
-          <View style={styles.titleRow}>
-            <Text style={[styles.title, !item.read && styles.unreadTitle]} numberOfLines={2}>
-              {item.title || 'Сповіщення'}
-            </Text>
-            {!item.read && <View style={styles.unreadDot} />}
+        <View style={styles.row}>
+          <View style={[styles.iconWrap, { backgroundColor: palette.bg }]}>
+            <Ionicons name={view.icon} size={22} color={palette.fg} />
           </View>
 
-          {!!item.body && (
-            <Text style={styles.body} numberOfLines={3}>
-              {item.body}
-            </Text>
-          )}
+          <View style={styles.content}>
+            <View style={styles.titleRow}>
+              <Text style={[styles.title, !item.read && styles.unreadTitle]} numberOfLines={2}>
+                {view.title}
+              </Text>
+              {!item.read && <View style={styles.unreadDot} accessibilityLabel="Непрочитане" />}
+            </View>
+            {meta ? <Text style={styles.time}>{meta}</Text> : null}
+            {!!view.body && (
+              <Text style={styles.body} numberOfLines={3}>
+                {view.body}
+              </Text>
+            )}
+          </View>
 
-          {!!item.receivedAt && (
-            <Text style={styles.time}>{formatNotificationTime(item.receivedAt)}</Text>
+          {target && !showAction && (
+            <Ionicons
+              name="chevron-forward"
+              size={20}
+              color={colors.textSecondary}
+              style={styles.chevron}
+            />
           )}
         </View>
 
-        {target && (
-          <Ionicons
-            name="chevron-forward"
-            size={20}
-            color={colors.textSecondary}
-            style={styles.chevron}
+        {showAction && (
+          <AppButton
+            title={view.actionLabel}
+            size="small"
+            onPress={() => handlePressNotification(item, view)}
+            style={styles.actionButton}
           />
         )}
       </TouchableOpacity>
@@ -183,10 +207,16 @@ export default function NotificationsScreen({ navigation }) {
         </View>
       )}
 
-      <FlatList
-        data={items}
+      <SectionList
+        sections={sections}
         keyExtractor={(item) => item.id}
         renderItem={renderNotification}
+        renderSectionHeader={({ section }) => (
+          <Text style={styles.sectionTitle} accessibilityRole="header">
+            {section.title}
+          </Text>
+        )}
+        stickySectionHeadersEnabled={false}
         contentContainerStyle={[
           styles.listContent,
           items.length === 0 && styles.emptyContent,
@@ -240,7 +270,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   listContent: {
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingTop: 8,
     paddingBottom: 28,
   },
   emptyContent: {
@@ -250,19 +281,32 @@ const styles = StyleSheet.create({
   separator: {
     height: 10,
   },
+  sectionTitle: {
+    marginTop: 8,
+    marginBottom: 8,
+    color: colors.gray600,
+    fontSize: 13,
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
   card: {
-    minHeight: 92,
     padding: 14,
-    borderRadius: 8,
+    borderRadius: 14,
     backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
+  },
+  unreadCard: {
+    borderColor: '#D1D5DB',
+  },
+  row: {
     flexDirection: 'row',
     alignItems: 'flex-start',
   },
-  unreadCard: {
-    borderColor: '#BBF7D0',
-    backgroundColor: '#F0FDF4',
+  actionButton: {
+    marginTop: 12,
+    marginVertical: 0,
   },
   iconWrap: {
     width: 40,
@@ -298,17 +342,16 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
   time: {
-    marginTop: 8,
-    color: colors.gray500,
-    fontSize: 12,
-    fontWeight: '600',
+    marginTop: 2,
+    color: colors.gray600,
+    fontSize: 13,
   },
   unreadDot: {
     width: 9,
     height: 9,
     borderRadius: 5,
     marginTop: 5,
-    backgroundColor: '#DC2626',
+    backgroundColor: '#1D5FC4',
   },
   chevron: {
     marginLeft: 8,

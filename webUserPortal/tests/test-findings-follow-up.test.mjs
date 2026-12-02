@@ -13,23 +13,47 @@ function functionCode(source, name) {
 }
 function load(source, name, bindings = {}) { return vm.runInNewContext(`${functionCode(source,name)}; ${name}`, {Number, String, Date, Math, console, ...bindings}); }
 const controller = read('../../src/controllers/orderController.js');
-const mobile = read('../../mobile-app/src/screens/CreateOrderScreen.js');
+const mobile = read('../../mobile-app/src/screens/OrderFormScreen.js');
 function res() { return {code:200, status(code){this.code=code;return this;}, send(body){this.body=body;return this;}, json(body){this.body=body;return this;}}; }
+// Every value the form passes to buildOrderFormData.
+const formFields = () => ({effectiveOrderType:'LOCAL',localTiming:'ASAP',pickup:null,dropoff:null,description:'cargo',
+  cargoLength:'',cargoWidth:'',cargoHeight:'',cargoWeight:'',cargoVolume:'0',distance:20,freeDate:false,
+  loadFrom:new Date(),loadTo:new Date(),unloadFrom:new Date(),unloadTo:new Date(),
+  loadHelp:false,unloadHelp:false,payment:'cash',systemPrice:null,agreedPrice:false,photos:[]});
 test('create executes real POST, reset and navigation in order; failed POST retains form', async () => {
   for (const fails of [false,true]) {
     const calls=[]; const defaults={loadFrom:new Date(),loadTo:new Date(),unloadFrom:new Date(),unloadTo:new Date()};
-    const context={FormData, console:{log(){}}, buildDefaultSchedule:()=>defaults,TIMING_ASAP:'ASAP',token:'test',
+    const context={...formFields(), FormData, console:{log(){}}, buildDefaultSchedule:()=>defaults,TIMING_ASAP:'ASAP',token:'test',
       isLocalQuickOrder:false,freeDate:false,...defaults, effectiveOrderType:'LOCAL',isLocalSelected:true,localTiming:'ASAP',
       pickup:{text:'A',lat:1,lon:2,city:'A'},dropoff:{text:'B',lat:2,lon:3,city:'B'}, description:'cargo',
       cargoLength:'',cargoWidth:'',cargoHeight:'',cargoWeight:'',cargoVolume:'0',parseLocaleNumber:Number,
       distance:20,loadHelp:false,unloadHelp:false,payment:'cash',isEffectiveLocalOrder:true,photos:[],
       apiFetch:async(path,options)=>{calls.push('POST');assert.equal(path,'/orders');assert.equal(options.body.get('distance'),'20');if(fails)throw Error('offline');},
-      navigation:{navigate:screen=>calls.push(screen)}};
+      navigation:{navigate:screen=>calls.push(screen)},
+      submittingRef:{current:false},setSubmitting(){},toast:{show(){}},infoDialog:t=>{calls.push('ERROR_DIALOG');return Promise.resolve();},loadErrorMessage:()=>'',
+      isEdit:false,mode:'create',order:null,emitOrderChange(){calls.push('EMIT');},
+      buildOrderFormData:form=>{const fd=new FormData();fd.append('distance',String(form.distance));return fd;}};
     for (const setter of functionCode(mobile,'resetForm').matchAll(/\b(set\w+)\(/g)) context[setter[1]]=v=>calls.push([setter[1],v]);
-    vm.runInNewContext(`${functionCode(mobile,'resetForm')}\n${functionCode(mobile,'create')}; this.createOrder = create;`,context);
+    vm.runInNewContext(`${functionCode(mobile,'resetForm')}\n${functionCode(mobile,'submit')}; this.createOrder = submit;`,context);
     await context.createOrder();
-    if (fails) assert.deepEqual(calls,['POST']);
+    if (fails) assert.deepEqual(calls,['POST','ERROR_DIALOG']);
     else {assert.equal(calls[0],'POST');assert.equal(calls.at(-1),'MyOrders');assert.ok(calls.some(v=>v[0]==='setPickup'&&v[1]===null));assert.ok(calls.some(v=>v[0]==='setDropoff'&&v[1]===null));}
+  }
+});
+test('edit sends PATCH, refreshes listeners and returns without resetting the form', async () => {
+  for (const fails of [false,true]) {
+    const calls=[];
+    const context={...formFields(), FormData, console:{log(){}}, token:'test', isEdit:true, mode:'edit', order:{id:7},
+      distance:20, submittingRef:{current:false}, setSubmitting(){}, toast:{show(){}}, loadErrorMessage:()=>'',
+      infoDialog:()=>{calls.push('ERROR_DIALOG');return Promise.resolve();},
+      emitOrderChange:event=>calls.push(['EMIT',event.orderId]), resetForm:()=>calls.push('RESET'),
+      buildOrderFormData:(form,opts)=>{assert.equal(opts.mode,'edit');return new FormData();},
+      apiFetch:async(path,options)=>{calls.push([options.method,path]);if(fails)throw Error('offline');},
+      navigation:{goBack:()=>calls.push('BACK'),navigate:screen=>calls.push(screen)}};
+    vm.runInNewContext(`${functionCode(mobile,'submit')}; this.save = submit;`,context);
+    await context.save();
+    if (fails) assert.deepEqual(calls,[['PATCH','/orders/7'],'ERROR_DIALOG']);
+    else assert.deepEqual(calls,[['PATCH','/orders/7'],['EMIT',7],'BACK']);
   }
 });
 test('own response and legacy reserve reject BOTH before any mutation', async () => {
@@ -70,7 +94,7 @@ test('customer owner counters as customer; unrelated users and wrong roles canno
 });
 test('list/history and detail formatters prioritize execution status', () => {
   const portal=read('../app/driver/driver-portal.tsx'); const detail=read('../app/driver/driver-order.tsx');const customer=read('../app/customer/customer-portal.tsx');
-  for (const [status,text] of [['DELIVERED','Доставлено'],['COMPLETED','Виконано']]) {
+  for (const [status,text] of [['DELIVERED','Чекаємо підтвердження'],['COMPLETED','Виконано']]) {
     assert.equal(load(portal,'driverStatusLabel')({status,myResponseStatus:'CONFIRMED'}),text);
     assert.equal(load(detail,'statusText')({status,myResponseStatus:'CONFIRMED'},'completed'),text);
   }
